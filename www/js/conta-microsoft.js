@@ -124,24 +124,46 @@
     return r.json();
   }
 
-  // Baixa o arquivo; devolve { buffer, eTag, id }
+  // Um .xlsx é um zip: começa com "PK"
+  const ehXlsx = (buf) => { if (!buf || buf.byteLength < 4) return false; const b = new Uint8Array(buf, 0, 2); return b[0] === 0x50 && b[1] === 0x4b; };
+  function base64ParaBuffer(b64) {
+    const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8.buffer;
+  }
+
+  // Baixa o arquivo; devolve { buffer, eTag, id }. Tenta três caminhos e confere se veio um .xlsx.
   async function baixar(arquivo) {
-    const r = await graph(caminhoItem(arquivo) + '?$select=id,eTag,name,size,@microsoft.graph.downloadUrl');
+    const r = await graph(caminhoItem(arquivo));
     if (r.status === 404) throw Object.assign(new Error('Não encontrei "' + arquivo + '" no seu OneDrive.'), { codigo: 'nao_encontrado' });
     if (!r.ok) throw new Error('Erro ao acessar o OneDrive (' + r.status + ').');
     const item = await r.json();
+    const tentativas = [];
+    // 1) link de download direto, se a Microsoft mandou
     const url = item['@microsoft.graph.downloadUrl'];
-    let buffer;
+    if (url && /^https:\/\//.test(url)) {
+      try { const d = await fetch(url); if (d.ok) { const b = await d.arrayBuffer(); if (ehXlsx(b)) return { buffer: b, eTag: item.eTag, id: item.id }; tentativas.push('link: não é xlsx'); } else tentativas.push('link: ' + d.status); }
+      catch (e) { tentativas.push('link: ' + e.message); }
+    } else tentativas.push('link: ausente');
+    // 2) conteúdo pelo Graph
     try {
-      const d = await fetch(url);
-      if (!d.ok) throw new Error('download ' + d.status);
-      buffer = await d.arrayBuffer();
-    } catch (e) {
       const d = await graph('/me/drive/items/' + item.id + '/content');
-      if (!d.ok) throw new Error('Não consegui baixar a planilha (' + d.status + ').');
-      buffer = await d.arrayBuffer();
+      if (d.ok) { const b = await d.arrayBuffer(); if (ehXlsx(b)) return { buffer: b, eTag: item.eTag, id: item.id }; tentativas.push('graph: não é xlsx'); } else tentativas.push('graph: ' + d.status);
+    } catch (e) { tentativas.push('graph: ' + e.message); }
+    // 3) HTTP nativo do Android (não sofre restrição de navegador)
+    const Http = plugins().CapacitorHttp;
+    if (Http && ehNativo()) {
+      try {
+        const tk = await token();
+        const d = await Http.request({ method: 'GET', url: GRAPH + '/me/drive/items/' + item.id + '/content', headers: { Authorization: 'Bearer ' + tk }, responseType: 'arraybuffer' });
+        if (d.status >= 200 && d.status < 300 && typeof d.data === 'string') {
+          const b = base64ParaBuffer(d.data);
+          if (ehXlsx(b)) return { buffer: b, eTag: item.eTag, id: item.id };
+          tentativas.push('nativo: não é xlsx');
+        } else tentativas.push('nativo: ' + d.status);
+      } catch (e) { tentativas.push('nativo: ' + e.message); }
     }
-    return { buffer, eTag: item.eTag, id: item.id };
+    throw new Error('Não consegui baixar a planilha (' + tentativas.join('; ') + ').');
   }
 
   // Envia o arquivo só se ninguém mudou desde o download (If-Match)

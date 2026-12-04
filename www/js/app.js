@@ -277,7 +277,8 @@
     $('#a-arquivo').value = D.arquivo();
     const u = D.ultimaSync();
     const n = D.fila().length;
-    $('#a-sync').textContent = (u ? 'Última leitura da planilha: ' + new Date(u).toLocaleString('pt-BR') : 'Ainda não sincronizado.') + (n ? ' · ' + n + ' lançamento(s) na fila.' : ' · Nada na fila.');
+    $('#a-sync').textContent = (u ? 'Última leitura da planilha: ' + new Date(u).toLocaleString('pt-BR') : 'Ainda não sincronizado.') + (n ? ' · ' + n + ' lançamento(s) na fila.' : ' · Nada na fila.')
+      + (D.estado.erro ? ' · Último erro: ' + D.estado.erro.message : '');
     const fl = $('#a-fila'); fl.replaceChildren();
     D.fila().forEach((f) => {
       const li = el('li');
