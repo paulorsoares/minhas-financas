@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f6e56">
+  <title>Minhas Finanças</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Login -->
+    <section id="v-login" class="tela tela-login" hidden>
+      <div class="login-box">
+        <div class="logo" aria-hidden="true">R$</div>
+        <h1>Minhas Finanças</h1>
+        <p>Entre com a conta Microsoft onde está a sua planilha <b>Controle 2026.xlsx</b>.</p>
+        <button type="button" class="btn btn-primario" id="btn-entrar">Entrar com Microsoft</button>
+        <p class="erro" id="login-erro" hidden></p>
+      </div>
+    </section>
+
+    <!-- Topo -->
+    <header class="topo" id="topo" hidden>
+      <div class="topo-linha">
+        <h1 class="topo-titulo">Minhas Finanças</h1>
+        <button type="button" class="pill" id="pill-sync" aria-label="Sincronizar agora"><span class="ponto"></span><span id="sync-texto">—</span></button>
+        <button type="button" class="icone" id="btn-ajustes" aria-label="Ajustes">⚙︎</button>
+      </div>
+      <div class="mes-barra" id="mes-barra">
+        <button type="button" class="icone" id="mes-ant" aria-label="Mês anterior">‹</button>
+        <select id="sel-mes" aria-label="Mês da fatura"></select>
+        <button type="button" class="icone" id="mes-prox" aria-label="Próximo mês">›</button>
+      </div>
+    </header>
+
+    <main id="conteudo">
+      <!-- Resumo -->
+      <section id="v-resumo" class="tela" hidden>
+        <div class="card hero">
+          <p class="rotulo">Despesas da fatura de <span id="r-mes"></span></p>
+          <p class="valor-grande" id="r-despesas">—</p>
+          <p class="sub"><span id="r-var"></span> vs mês anterior</p>
+          <div class="hero-split">
+            <div><span class="rotulo">Cartões</span><b id="r-cartoes">—</b></div>
+            <div><span class="rotulo">Contas fixas</span><b id="r-fixas">—</b></div>
+          </div>
+        </div>
+        <div class="grade2">
+          <div class="card mini"><span class="rotulo">Receitas</span><b id="r-receitas">—</b></div>
+          <div class="card mini"><span class="rotulo">Saldo previsto</span><b id="r-saldo">—</b></div>
+          <div class="card mini"><span class="rotulo">Parcelas depois deste mês</span><b id="r-futuras">—</b></div>
+          <div class="card mini"><span class="rotulo">Na fila p/ planilha</span><b id="r-fila">—</b></div>
+        </div>
+        <div class="card"><h2>Por cartão</h2><div class="barras" id="r-contas"></div></div>
+        <div class="card"><h2>Por categoria</h2><div class="barras" id="r-categorias"></div></div>
+        <div class="card"><h2>Últimos 6 meses</h2><div class="grafico" id="r-serie"></div></div>
+        <div class="card">
+          <h2>Lançamentos da fatura <span class="contador" id="r-qtd"></span></h2>
+          <ul class="lista" id="r-lista"></ul>
+          <button type="button" class="btn btn-link" id="r-mais" hidden>Ver todos</button>
+        </div>
+        <p class="rodape" id="r-rodape"></p>
+      </section>
+
+      <!-- Lançar -->
+      <section id="v-lancar" class="tela" hidden>
+        <form id="form" novalidate autocomplete="off">
+          <div class="seg seg2" role="radiogroup" aria-label="Movimento">
+            <button type="button" class="seg-op ativo" data-mov="Despesa">Despesa</button>
+            <button type="button" class="seg-op" data-mov="Receita">Receita</button>
+          </div>
+          <label class="campo-valor">
+            <span>R$</span>
+            <input id="f-valor" type="text" inputmode="decimal" placeholder="0,00" aria-label="Valor">
+          </label>
+          <input class="entrada" id="f-desc" type="text" placeholder="Descrição (ex.: Prezunic)" maxlength="80" aria-label="Descrição">
+          <div class="chips chips-rolagem" id="f-sugestoes" aria-label="Sugestões"></div>
+
+          <p class="rotulo-campo">Conta / cartão</p>
+          <div class="chips" id="f-contas"></div>
+
+          <p class="rotulo-campo">Categoria</p>
+          <div class="chips" id="f-categorias"></div>
+
+          <p class="rotulo-campo">Tipo</p>
+          <div class="seg seg3" id="f-tipo">
+            <button type="button" class="seg-op ativo" data-tipo="À vista">À vista</button>
+            <button type="button" class="seg-op" data-tipo="Parcelado">Parcelado</button>
+            <button type="button" class="seg-op" data-tipo="Recorrente">Fixo/mensal</button>
+          </div>
+          <div class="parcelas" id="f-parcelas" hidden>
+            <span>Parcelas</span>
+            <button type="button" class="icone" id="parc-menos" aria-label="Menos parcelas">−</button>
+            <b id="parc-n">2</b>
+            <button type="button" class="icone" id="parc-mais" aria-label="Mais parcelas">+</button>
+            <span class="sub" id="parc-valor"></span>
+          </div>
+
+          <div class="grade2 linha-datas">
+            <label class="campo"><span>Data</span><input class="entrada" id="f-data" type="date"></label>
+            <label class="campo"><span>Fatura</span><input class="entrada" id="f-mes" type="month"></label>
+          </div>
+          <p class="erro" id="f-erro" hidden></p>
+          <button type="submit" class="btn btn-primario btn-salvar" id="btn-salvar">Lançar</button>
+        </form>
+      </section>
+
+      <!-- Ajustes -->
+      <section id="v-ajustes" class="tela" hidden>
+        <div class="card">
+          <h2>Conta</h2>
+          <p id="a-usuario">—</p>
+        </div>
+        <div class="card">
+          <h2>Planilha no OneDrive</h2>
+          <label class="campo"><span>Caminho do arquivo</span><input class="entrada" id="a-arquivo" type="text"></label>
+          <p class="sub">Relativo à raiz do OneDrive. Ex.: <code>Controle 2026.xlsx</code> ou <code>Pessoal/Controle 2027.xlsx</code></p>
+          <button type="button" class="btn" id="a-salvar-arquivo">Salvar e recarregar</button>
+        </div>
+        <div class="card">
+          <h2>Sincronização</h2>
+          <p id="a-sync">—</p>
+          <ul class="lista" id="a-fila"></ul>
+          <button type="button" class="btn" id="a-sincronizar">Sincronizar agora</button>
+        </div>
+        <button type="button" class="btn btn-perigo" id="a-sair">Sair da conta</button>
+        <p class="rodape">Minhas Finanças · versão <span id="a-versao">1.0.0</span></p>
+      </section>
+    </main>
+
+    <nav class="nav" id="nav" hidden>
+      <button type="button" class="nav-op ativo" data-tela="v-resumo"><span class="nav-ic">▦</span>Resumo</button>
+      <button type="button" class="nav-mais" data-tela="v-lancar" aria-label="Novo lançamento">＋</button>
+      <button type="button" class="nav-op" data-tela="v-ajustes"><span class="nav-ic">⚙︎</span>Ajustes</button>
+    </nav>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+  </div>
+
+  <script src="vendor/jszip.min.js"></script>
+  <script src="js/planilha.js"></script>
+  <script src="js/conta-microsoft.js"></script>
+  <script src="js/dados.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "minhas-financas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App Android que lê e grava o Controle 2026.xlsx no OneDrive",
+  "scripts": {
+    "vendor": "node -e \"require('fs').mkdirSync('www/vendor',{recursive:true});require('fs').copyFileSync('node_modules/jszip/dist/jszip.min.js','www/vendor/jszip.min.js')\"",
+    "android:preparar": "npm run vendor && npx cap add android && node scripts/ajustar-android.js && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/browser": "^7.0.0",
+    "@capacitor/core": "^7.4.0",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.0"
+  }
+}

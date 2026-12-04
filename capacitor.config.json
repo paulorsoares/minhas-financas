@@ -1,0 +1,13 @@
+{
+  "appId": "com.paulo.minhasfinancas",
+  "appName": "Minhas Finanças",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    }
+  }
+}

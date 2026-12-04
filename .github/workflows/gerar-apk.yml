@@ -1,0 +1,72 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências
+        run: npm install
+
+      - name: Preparar projeto Android
+        run: npm run android:preparar
+
+      - name: Compilar
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Assinar
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_SENHA" ]; then
+            echo "::error::Faltam os secrets ANDROID_KEYSTORE_B64 e ANDROID_KEYSTORE_SENHA (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/app.keystore"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          IN=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/zipalign" -f -p 4 "$IN" alinhado.apk
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/app.keystore" \
+            --ks-key-alias minhasfinancas \
+            --ks-pass env:KEYSTORE_SENHA --key-pass env:KEYSTORE_SENHA \
+            --out MinhasFinancas.apk alinhado.apk
+          "$BT/apksigner" verify MinhasFinancas.apk
+          rm -f "$RUNNER_TEMP/app.keystore"
+
+      - name: Publicar na Release "ultima-versao"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ultima-versao --yes --cleanup-tag || true
+          gh release create ultima-versao MinhasFinancas.apk \
+            --title "Minhas Finanças (build ${{ github.run_number }})" \
+            --notes "Baixe o arquivo MinhasFinancas.apk no celular e instale. Gerado em $(date -u +'%d/%m/%Y %H:%M') UTC."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MinhasFinancas-apk
+          path: MinhasFinancas.apk
