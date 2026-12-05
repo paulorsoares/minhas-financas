@@ -148,7 +148,94 @@
         if (v[4] && typeof v[4] === 'string') (v[5] === 'Receita' ? config.categoriasReceita : config.categoriasDespesa).push(v[4]);
       }
     }
-    return { lanc, mensal, config };
+    // premissas da aba Projeção (valores calculados pelo Excel na última vez que foi aberto)
+    let premissas = null;
+    const projPath = p.abas['Projeção'];
+    if (projPath) {
+      const pr = lerCelulas(await p.txt(projPath), p.shared, 5, 34, 3, 3);
+      const v = (r) => (pr[r] || {})[0];
+      premissas = {
+        mes_inicial: typeof v(5) === 'number' ? serialParaISO(v(5)) : null,
+        saldo_inicial: typeof v(6) === 'number' ? r2(v(6)) : null,
+        contas_fixas: typeof v(7) === 'number' ? r2(v(7)) : null,
+        avulso_mes: typeof v(8) === 'number' ? r2(v(8)) : null,
+        meta_reserva: typeof v(29) === 'number' ? r2(v(29)) : null,
+        reserva_guardada: typeof v(30) === 'number' ? r2(v(30)) : null,
+        reserva_mes: typeof v(31) === 'number' ? r2(v(31)) : null,
+        separar_reserva: v(32) === 'Sim'
+      };
+    }
+    // metas (aba Metas, tabela tblMetas), se já existir
+    let metas = null;
+    const tMetas = p.tabelas.tblMetas;
+    if (tMetas) {
+      const mT = lerTabela(tMetas, await p.txt(tMetas.sheetPath), p.shared);
+      metas = mT.rows.filter((r) => r['Meta'] && r['Valor alvo']).map((r) => ({
+        id: r['ID'] ? String(r['ID']) : 'm' + r._linha,
+        descricao: String(r['Meta']),
+        valor: r2(num(r['Valor alvo'])),
+        prazo: /^\d{4}-\d{2}/.test(String(r['Prazo'] || '')) ? String(r['Prazo']).slice(0, 7) : null,
+        guardado: r2(num(r['Já guardado'])),
+        criada_em: r['Criada em'] ? String(r['Criada em']) : null
+      }));
+    }
+    return { lanc, mensal, config, premissas, metas };
+  }
+
+  // Cria ou reescreve a aba "Metas" com a tabela tblMetas
+  const COLS_METAS = ['ID', 'Meta', 'Valor alvo', 'Prazo', 'Já guardado', 'Falta', 'Por mês até o prazo', 'Atualizada em'];
+  async function gravarMetas(buffer, metas, hojeISO) {
+    const p = await abrir(buffer);
+    const hoje = hojeISO || new Date().toISOString().slice(0, 10);
+    const linhas = [COLS_METAS];
+    for (const m of metas) {
+      const falta = Math.max(0, r2(m.valor - (m.guardado || 0)));
+      let porMes = '';
+      if (m.prazo) { const n = mesesEntre(hoje.slice(0, 7) + '-01', m.prazo + '-01') + 1; porMes = n > 0 ? r2(falta / n) : falta; }
+      linhas.push([m.id, m.descricao, r2(m.valor), m.prazo || '', r2(m.guardado || 0), falta, porMes, hoje]);
+    }
+    if (linhas.length === 1) linhas.push(['', '', '', '', '', '', '', '']);
+    const ult = linhas.length;
+    const ultCol = colLetra(COLS_METAS.length);
+    const cel = (c, r, v) => (v === '' || v == null) ? '' : (typeof v === 'number' ? `<c r="${c}${r}"><v>${v}</v></c>` : `<c r="${c}${r}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`);
+    const sheetData = '<sheetData>' + linhas.map((ln, i) => `<row r="${i + 1}">` + ln.map((v, j) => cel(colLetra(j + 1), i + 1, v)).join('') + '</row>').join('') + '</sheetData>';
+    const ref = `A1:${ultCol}${ult}`;
+    const t = p.tabelas.tblMetas;
+    if (t) {
+      let sh = await p.txt(t.sheetPath);
+      sh = sh.replace(/<sheetData\s*\/>|<sheetData>[\s\S]*?<\/sheetData>/, sheetData);
+      sh = sh.replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="${ref}"/>`);
+      let tab = t.tXml.replace(/(<table [^>]*\bref=")[^"]+"/, (_, a) => a + ref + '"').replace(/(<autoFilter ref=")[^"]+"/, (_, a) => a + ref + '"');
+      p.zip.file(t.sheetPath, sh);
+      p.zip.file(t.tPath, tab);
+    } else {
+      const nomes = Object.keys(p.zip.files);
+      const prox = (re) => Math.max(0, ...nomes.map((n) => { const m = re.exec(n); return m ? +m[1] : 0; })) + 1;
+      const nSheet = prox(/^xl\/worksheets\/sheet(\d+)\.xml$/);
+      const nTab = prox(/^xl\/tables\/table(\d+)\.xml$/);
+      let maxId = 0;
+      for (const n of nomes.filter((x) => /^xl\/tables\/table\d+\.xml$/.test(x))) { const x = await p.txt(n); const m = /<table [^>]*\bid="(\d+)"/.exec(x); if (m) maxId = Math.max(maxId, +m[1]); }
+      const sheetPath = `xl/worksheets/sheet${nSheet}.xml`, tabPath = `xl/tables/table${nTab}.xml`;
+      const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+      const larguras = [12, 34, 14, 10, 14, 14, 18, 14];
+      const sh = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${NS}" xmlns:r="${NSR}"><dimension ref="${ref}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${larguras.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>${sheetData}<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>`;
+      const tab = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="${NS}" id="${maxId + 1}" name="tblMetas" displayName="tblMetas" ref="${ref}" totalsRowShown="0"><autoFilter ref="${ref}"/><tableColumns count="${COLS_METAS.length}">${COLS_METAS.map((c, i) => `<tableColumn id="${i + 1}" name="${esc(c)}"/>`).join('')}</tableColumns><tableStyleInfo name="TableStyleMedium7" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>`;
+      p.zip.file(sheetPath, sh);
+      p.zip.file(tabPath, tab);
+      p.zip.file(`xl/worksheets/_rels/sheet${nSheet}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${NSR}/table" Target="../tables/table${nTab}.xml"/></Relationships>`);
+      let rels = await p.txt('xl/_rels/workbook.xml.rels');
+      let rid = 'rIdMetas', k = 1; while (rels.includes(`Id="${rid}"`)) rid = 'rIdMetas' + (++k);
+      rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="${NSR}/worksheet" Target="worksheets/sheet${nSheet}.xml"/></Relationships>`);
+      p.zip.file('xl/_rels/workbook.xml.rels', rels);
+      const maxSheetId = Math.max(0, ...[...p.wb.matchAll(/<sheet [^>]*sheetId="(\d+)"/g)].map((m) => +m[1]));
+      let wb = p.wb.replace('</sheets>', `<sheet name="Metas" sheetId="${maxSheetId + 1}" r:id="${rid}"/></sheets>`);
+      p.zip.file('xl/workbook.xml', wb);
+      let ct = await p.txt('[Content_Types].xml');
+      ct = ct.replace('</Types>', `<Override PartName="/${sheetPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/${tabPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>`);
+      p.zip.file('[Content_Types].xml', ct);
+    }
+    const tipoSaida = (typeof module !== 'undefined' && module.exports) ? 'nodebuffer' : 'arraybuffer';
+    return p.zip.generateAsync({ type: tipoSaida, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
   async function acrescentarLancamentos(buffer, pendentes, hojeISO) {
@@ -239,7 +326,7 @@
     return { buffer: out, adicionados, ignorados };
   }
 
-  const api = { lerPlanilha, acrescentarLancamentos, addMes, mesesEntre, serialParaISO, isoParaSerial };
+  const api = { lerPlanilha, acrescentarLancamentos, gravarMetas, addMes, mesesEntre, serialParaISO, isoParaSerial };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.Planilha = api;
 })(typeof window !== 'undefined' ? window : globalThis);

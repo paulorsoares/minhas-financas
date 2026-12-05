@@ -2,7 +2,9 @@
 
 App de celular que lê e grava a planilha **Controle 2026.xlsx** direto no OneDrive pessoal.
 
-- **Resumo:** despesas da fatura do mês (cartões + contas fixas), receitas, saldo previsto, parcelas futuras, gastos por cartão e por categoria, últimos 6 meses e a lista de lançamentos. Para trocar de mês, deslize o dedo para os lados.
+- **Resumo:** sobra prevista no mês, quanto das receitas já está comprometido, ritmo de compras comparado com o mês passado, alertas (categoria acima da média, parcelas novas, saldo negativo na projeção, meta fora do ritmo), gastos por cartão e por categoria, últimos 6 meses e lista de lançamentos. Para trocar de mês, deslize o dedo para os lados.
+- **Projeção:** saldo mês a mês pelo número de meses que você escolher, com a mesma lógica da aba Projeção da planilha (receitas, cartões já lançados, gasto avulso estimado, contas fixas e reserva). Tem também o simulador "E se eu comprar…?".
+- **Metas:** você escreve a meta, o valor, quanto já tem e o prazo (opcional). O app calcula quanto guardar por mês, se cabe na sua sobra e onde cortar para chegar lá. As metas ficam no celular e na aba **Metas** da planilha (tabela `tblMetas`).
 - **Lançar (botão +):** valor, descrição com sugestões dos lançamentos anteriores, conta, categoria, tipo (à vista, parcelado ou fixo) e mês da fatura. O mês da fatura é preenchido sozinho pela regra da planilha.
 - Cada lançamento entra no fim da tabela `tblLanc`, com as mesmas fórmulas da planilha. Sem internet, ou com a planilha bloqueada no Excel, ele fica numa fila e é enviado depois. O app nunca sobrescreve uma versão mais nova da planilha.
 

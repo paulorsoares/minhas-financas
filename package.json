@@ -1,6 +1,6 @@
 {
   "name": "minhas-financas",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "App Android que lê e grava o Controle 2026.xlsx no OneDrive",
   "scripts": {

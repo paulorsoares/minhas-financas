@@ -25,7 +25,6 @@
       <div class="topo-linha">
         <h1 class="topo-titulo">Minhas Finanças</h1>
         <button type="button" class="pill" id="pill-sync" aria-label="Sincronizar agora"><span class="ponto"></span><span id="sync-texto">—</span></button>
-        <button type="button" class="icone" id="btn-ajustes" aria-label="Ajustes">⚙︎</button>
       </div>
       <div class="mes-barra" id="mes-barra">
         <button type="button" class="icone" id="mes-ant" aria-label="Mês anterior">‹</button>
@@ -38,22 +37,31 @@
       <!-- Resumo -->
       <section id="v-resumo" class="tela" hidden>
         <div class="card hero">
-          <p class="rotulo">Despesas da fatura de <span id="r-mes"></span></p>
-          <p class="valor-grande" id="r-despesas">—</p>
-          <p class="sub"><span id="r-var"></span> vs mês anterior</p>
-          <div class="hero-split">
-            <div><span class="rotulo">Cartões</span><b id="r-cartoes">—</b></div>
-            <div><span class="rotulo">Contas fixas</span><b id="r-fixas">—</b></div>
+          <p class="rotulo">Sobra prevista em <span id="r-mes"></span></p>
+          <p class="valor-grande" id="r-saldo">—</p>
+          <div class="hero-linha">
+            <span>Receitas <b id="r-receitas">—</b></span>
+            <span>Despesas <b id="r-despesas">—</b></span>
           </div>
+          <div class="medidor" aria-hidden="true"><div class="medidor-enche" id="r-medidor"></div></div>
+          <p class="sub" id="r-comprometido">—</p>
+        </div>
+        <div class="chips-info">
+          <span class="info" id="r-var">—</span>
+          <span class="info" id="r-ritmo" hidden></span>
+        </div>
+        <div class="card" id="r-alertas-card" hidden>
+          <h2>Atenção</h2>
+          <ul class="alertas" id="r-alertas"></ul>
         </div>
         <div class="grade2">
-          <div class="card mini"><span class="rotulo">Receitas</span><b id="r-receitas">—</b></div>
-          <div class="card mini"><span class="rotulo">Saldo previsto</span><b id="r-saldo">—</b></div>
+          <div class="card mini"><span class="rotulo">Cartões</span><b id="r-cartoes">—</b></div>
+          <div class="card mini"><span class="rotulo">Contas fixas</span><b id="r-fixas">—</b></div>
           <div class="card mini"><span class="rotulo">Parcelas depois deste mês</span><b id="r-futuras">—</b></div>
           <div class="card mini"><span class="rotulo">Na fila p/ planilha</span><b id="r-fila">—</b></div>
         </div>
-        <div class="card"><h2>Por cartão</h2><div class="barras" id="r-contas"></div></div>
-        <div class="card"><h2>Por categoria</h2><div class="barras" id="r-categorias"></div></div>
+        <div class="card"><h2>Por cartão</h2><div class="rosca-area"><div class="rosca" id="r-rosca"></div><div class="barras" id="r-contas"></div></div></div>
+        <div class="card"><h2>Por categoria</h2><div class="barras" id="r-categorias"></div><button type="button" class="btn btn-link" id="r-cat-mais" hidden>Ver todas</button></div>
         <div class="card"><h2>Últimos 6 meses</h2><div class="grafico" id="r-serie"></div></div>
         <div class="card">
           <h2>Lançamentos da fatura <span class="contador" id="r-qtd"></span></h2>
@@ -61,6 +69,73 @@
           <button type="button" class="btn btn-link" id="r-mais" hidden>Ver todos</button>
         </div>
         <p class="rodape" id="r-rodape"></p>
+      </section>
+
+      <!-- Projeção -->
+      <section id="v-projecao" class="tela" hidden>
+        <div class="card hero hero-azul">
+          <p class="rotulo">Saldo previsto em <span id="p-mes-final">—</span></p>
+          <p class="valor-grande" id="p-final">—</p>
+          <p class="sub" id="p-menor">—</p>
+          <div class="horizonte">
+            <span>Projetar</span>
+            <button type="button" class="icone claro" id="p-menos" aria-label="Menos meses">−</button>
+            <b id="p-meses">12</b><span>meses</span>
+            <button type="button" class="icone claro" id="p-mais" aria-label="Mais meses">+</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Evolução do saldo</h2>
+          <div class="grafico grafico-linha" id="p-grafico"></div>
+          <p class="legenda"><span class="sw sw-base"></span>Sem simulação <span class="sw sw-sim" id="p-leg-sim" hidden></span><span id="p-leg-sim-txt" hidden>Com a compra simulada</span></p>
+        </div>
+        <div class="card">
+          <h2>E se eu comprar…?</h2>
+          <div class="grade2">
+            <label class="campo"><span>Valor total (R$)</span><input class="entrada" id="s-valor" type="text" inputmode="decimal" placeholder="0,00"></label>
+            <label class="campo"><span>Parcelas</span><input class="entrada" id="s-parc" type="number" inputmode="numeric" min="1" max="48" value="10"></label>
+          </div>
+          <label class="campo"><span>Primeira parcela em</span><input class="entrada" id="s-inicio" type="month"></label>
+          <p class="impacto" id="s-impacto" hidden></p>
+          <button type="button" class="btn btn-link" id="s-limpar" hidden>Limpar simulação</button>
+        </div>
+        <div class="card">
+          <h2>Mês a mês</h2>
+          <ul class="lista lista-proj" id="p-lista"></ul>
+        </div>
+        <div class="card">
+          <h2>Premissas</h2>
+          <dl class="premissas" id="p-premissas"></dl>
+          <p class="sub" id="p-premissas-nota">Saldo inicial, contas fixas e reserva vêm da aba Projeção da planilha; para mudar, altere lá. O gasto avulso é a média das compras à vista do mês passado e deste.</p>
+        </div>
+      </section>
+
+      <!-- Metas -->
+      <section id="v-metas" class="tela" hidden>
+        <div class="card resumo-metas" id="m-topo">
+          <div>
+            <p class="rotulo">Sobra média por mês (pela projeção)</p>
+            <p class="valor-medio" id="m-sobra">—</p>
+          </div>
+          <button type="button" class="btn btn-primario btn-curto" id="m-nova">＋ Nova meta</button>
+        </div>
+        <form class="card form-meta" id="m-form" hidden novalidate>
+          <h2 id="m-form-titulo">Nova meta</h2>
+          <input type="hidden" id="m-id">
+          <label class="campo"><span>O que você quer?</span><input class="entrada" id="m-desc" type="text" maxlength="60" placeholder="Ex.: Viagem de férias, entrada do carro"></label>
+          <div class="grade2">
+            <label class="campo"><span>Valor (R$)</span><input class="entrada" id="m-valor" type="text" inputmode="decimal" placeholder="0,00"></label>
+            <label class="campo"><span>Já tenho (R$)</span><input class="entrada" id="m-guardado" type="text" inputmode="decimal" placeholder="0,00"></label>
+          </div>
+          <label class="campo"><span>Até quando? (opcional)</span><input class="entrada" id="m-prazo" type="month"></label>
+          <p class="erro" id="m-erro" hidden></p>
+          <div class="grade2">
+            <button type="button" class="btn" id="m-cancelar">Cancelar</button>
+            <button type="submit" class="btn btn-primario">Salvar meta</button>
+          </div>
+        </form>
+        <div id="m-lista" class="metas"></div>
+        <p class="rodape" id="m-rodape">As metas ficam no celular e na aba Metas da planilha.</p>
       </section>
 
       <!-- Lançar -->
@@ -125,14 +200,16 @@
           <button type="button" class="btn" id="a-sincronizar">Sincronizar agora</button>
         </div>
         <button type="button" class="btn btn-perigo" id="a-sair">Sair da conta</button>
-        <p class="rodape">Minhas Finanças · versão <span id="a-versao">1.0.0</span></p>
+        <p class="rodape">Minhas Finanças · versão <span id="a-versao">2.0</span></p>
       </section>
     </main>
 
     <nav class="nav" id="nav" hidden>
-      <button type="button" class="nav-op ativo" data-tela="v-resumo"><span class="nav-ic">▦</span>Resumo</button>
+      <button type="button" class="nav-op ativo" data-tela="v-resumo"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M14 2.5V10h7.5A8 8 0 0 0 14 2.5z"/></svg>Resumo</button>
+      <button type="button" class="nav-op" data-tela="v-projecao"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-8" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7h5v5" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Projeção</button>
       <button type="button" class="nav-mais" data-tela="v-lancar" aria-label="Novo lançamento">＋</button>
-      <button type="button" class="nav-op" data-tela="v-ajustes"><span class="nav-ic">⚙︎</span>Ajustes</button>
+      <button type="button" class="nav-op" data-tela="v-metas"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke-width="2"/><circle cx="12" cy="12" r="5" fill="none" stroke-width="2"/><circle cx="12" cy="12" r="1.8"/></svg>Metas</button>
+      <button type="button" class="nav-op" data-tela="v-ajustes"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke-width="2.2" stroke-linecap="round"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="18" r="2.2"/></svg>Ajustes</button>
     </nav>
 
     <div class="toast" id="toast" role="status" hidden></div>
