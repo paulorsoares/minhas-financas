@@ -9,7 +9,11 @@
   const CORES = { 'Itaú': '#FF7F00', 'Nubank': '#8A05BE', 'Santander': '#C00000', 'Mercado Pago': '#00A6E0', 'Contas fixas': '#1F4E78', 'Conta corrente': '#5B7F95' };
   const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const r2 = (v) => Math.round(v * 100) / 100;
-  const R = (v) => (v == null || isNaN(v) ? '—' : brl.format(v));
+  let ocultar = localStorage.getItem('mf.ocultar') === '1';
+  const MASCARA = 'R$ ••••••';
+  const R = (v) => (v == null || isNaN(v) ? '—' : (ocultar ? MASCARA : brl.format(v)));
+  const mascararTexto = (t) => (ocultar ? String(t).replace(/R\$\s?-?[\d.,]+/g, 'R$ •••') : t);
+  const curto = (v, txt) => (ocultar ? '•••' : txt);
   const rot = (m) => MESES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4);
   const rotLongo = (m) => MESES_LONGOS[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
   const hojeISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -121,7 +125,7 @@
       r.setAttribute('fill', s.mes === mes ? 'var(--pri)' : 'var(--linha)');
       const t1 = document.createElementNS(NS, 'text');
       t1.setAttribute('x', x + larg / 2); t1.setAttribute('y', base - h - 6); t1.setAttribute('text-anchor', 'middle'); t1.setAttribute('class', 'rot-valor');
-      t1.textContent = s.valor >= 1000 ? (s.valor / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k' : Math.round(s.valor);
+      t1.textContent = curto(s.valor, s.valor >= 1000 ? (s.valor / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k' : String(Math.round(s.valor)));
       const t2 = document.createElementNS(NS, 'text');
       t2.setAttribute('x', x + larg / 2); t2.setAttribute('y', H - 6); t2.setAttribute('text-anchor', 'middle'); t2.textContent = rot(s.mes);
       g.append(r, t1, t2);
@@ -159,7 +163,7 @@
     const ICONES = { alta: '▲', parcela: '⏱', risco: '!', meta: '◎' };
     $('#r-alertas').replaceChildren(...al.map((a) => {
       const li = el('li'); const ic = el('span', 'ic ic-' + a.tipo, ICONES[a.tipo] || '•');
-      const t = el('div'); t.append(el('b', null, a.texto), el('small', null, a.detalhe));
+      const t = el('div'); t.append(el('b', null, a.texto), el('small', null, mascararTexto(a.detalhe)));
       if (a.tipo === 'risco') li.addEventListener('click', () => mostrar('v-projecao'));
       if (a.tipo === 'meta') li.addEventListener('click', () => mostrar('v-metas'));
       li.append(ic, t); return li;
@@ -217,7 +221,7 @@
       ci.setAttribute('transform', 'rotate(-90 55 55)'); svg.appendChild(ci); acum += fr;
     });
     const t = document.createElementNS(NS, 'text'); t.setAttribute('x', 55); t.setAttribute('y', 59); t.setAttribute('text-anchor', 'middle');
-    t.textContent = total >= 1000 ? (total / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(total);
+    t.textContent = curto(total, total >= 1000 ? (total / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(Math.round(total)));
     svg.appendChild(t); alvo.replaceChildren(svg);
   }
 
@@ -353,7 +357,7 @@
     });
     const ult = sim ? sim[sim.length - 1] : base[base.length - 1];
     const tf = add('text', { x: W - m.r, y: Math.max(12, y(ult.saldo) - 8), 'text-anchor': 'end', class: 'rot-valor' });
-    tf.textContent = (ult.saldo / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil';
+    tf.textContent = curto(ult.saldo, (ult.saldo / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil');
     alvo.replaceChildren(svg);
   }
 
@@ -547,6 +551,23 @@
     if (D.fila().length) { toast('Há lançamentos na fila. Sincronize antes de sair.', 3500); return; }
     CM.sair(); localStorage.removeItem('mf.cache'); iniciarLogin();
   });
+
+  // ---------- olho: ocultar/mostrar valores ----------
+  function aplicarOlho() {
+    const b = $('#btn-olho');
+    b.classList.toggle('fechado', ocultar);
+    b.setAttribute('aria-pressed', String(ocultar));
+    b.setAttribute('aria-label', ocultar ? 'Mostrar valores' : 'Ocultar valores');
+  }
+  $('#btn-olho').addEventListener('click', () => {
+    ocultar = !ocultar;
+    localStorage.setItem('mf.ocultar', ocultar ? '1' : '0');
+    aplicarOlho();
+    desenharTudo();
+    if (telaAtual === 'v-ajustes') desenharAjustes();
+    if (telaAtual === 'v-lancar') desenharForm();
+  });
+  aplicarOlho();
 
   // ---------- login e início ----------
   function iniciarLogin() {

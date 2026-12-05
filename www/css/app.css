@@ -207,3 +207,7 @@ input[type="date"].entrada, input[type="month"].entrada { appearance: none; -web
 .nav-svg { width: 22px; height: 22px; fill: currentColor; stroke: currentColor; stroke-width: 0; }
 .nav-svg [fill="none"] { stroke-width: 2; }
 .plano b { font-weight: 600; }
+.olho svg { width: 24px; height: 24px; display: block; margin: auto; color: var(--txt2); }
+.olho .olho-fechado { display: none; }
+.olho.fechado .olho-aberto { display: none; }
+.olho.fechado .olho-fechado { display: block; color: var(--pri); }
