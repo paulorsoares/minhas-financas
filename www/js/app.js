@@ -28,13 +28,15 @@
   // ---------- navegação ----------
   function mostrar(tela) {
     telaAtual = tela;
-    ['v-resumo', 'v-projecao', 'v-metas', 'v-lancar', 'v-ajustes'].forEach((t) => { $('#' + t).hidden = t !== tela; });
+    ['v-resumo', 'v-plano', 'v-projecao', 'v-metas', 'v-lancar', 'v-ajustes'].forEach((t) => { $('#' + t).hidden = t !== tela; });
     $$('.nav [data-tela]').forEach((b) => b.classList.toggle('ativo', b.dataset.tela === tela));
     $('#mes-barra').hidden = tela !== 'v-resumo';
     if (tela === 'v-lancar') prepararForm();
     if (tela === 'v-ajustes') desenharAjustes();
     if (tela === 'v-projecao') desenharProjecao();
     if (tela === 'v-metas') desenharMetas();
+    if (tela === 'v-plano' && window.TelaPlano) window.TelaPlano.desenhar();
+    $$('.nav [data-tela]').forEach((b) => { if (tela === 'v-metas' && b.dataset.tela === 'v-plano') b.classList.add('ativo'); });
     window.scrollTo(0, 0);
   }
   $$('.nav [data-tela]').forEach((b) => b.addEventListener('click', () => mostrar(b.dataset.tela)));
@@ -48,7 +50,7 @@
   // ---------- status de sincronização ----------
   function desenharStatus() {
     const p = $('#pill-sync'), txt = $('#sync-texto');
-    const nFila = D.fila().length + (D.metasPendentes() ? 1 : 0);
+    const nFila = D.fila().length + (D.metasPendentes() ? 1 : 0) + (D.planoPendente() ? 1 : 0);
     p.classList.remove('girando', 'pendente', 'erro');
     if (D.estado.sincronizando) { p.classList.add('girando'); txt.textContent = 'Sincronizando…'; return; }
     if (D.estado.erro) { p.classList.add('erro'); txt.textContent = nFila ? nFila + ' na fila' : 'Sem conexão'; return; }
@@ -506,7 +508,7 @@
       const ok = el('button', 'btn btn-primario', 'Somar'); ok.type = 'button';
       ok.addEventListener('click', () => {
         const v = lerValor(inp.value); if (!v) return;
-        D.salvarMeta({ ...m, guardado: r2((m.guardado || 0) + v) }); toast('Somado à meta.'); desenharMetas(); sincronizar(false);
+        D.salvarMeta({ ...m, guardado: r2((m.guardado || 0) + v) }); D.registrarAporte(m.id, v); toast('Somado à meta.'); desenharMetas(); sincronizar(false);
       });
       gl.append(inp, ok);
       const ac = el('div', 'meta-acoes');
@@ -588,6 +590,7 @@
     if (telaAtual === 'v-resumo') desenharResumo();
     if (telaAtual === 'v-projecao') desenharProjecao();
     if (telaAtual === 'v-metas') desenharMetas();
+    if (telaAtual === 'v-plano' && window.TelaPlano) window.TelaPlano.desenhar();
   }
 
   function abrirApp() {
@@ -599,9 +602,10 @@
   }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && CM.logado()) sincronizar(false); });
-  window.addEventListener('online', () => { if (CM.logado() && (D.fila().length || D.metasPendentes())) sincronizar(false); });
+  window.addEventListener('online', () => { if (CM.logado() && (D.fila().length || D.metasPendentes() || D.planoPendente())) sincronizar(false); });
   window.addEventListener('resize', () => { if (telaAtual === 'v-resumo') grafico($('#r-serie'), D.painel(mes).serie); });
 
+  window.UI = { R, el, toast, rot, rotLongo, mostrar, lerValor, sincronizar: (m) => sincronizar(m), abrirNovaMeta: () => { mostrar('v-metas'); abrirFormMeta(null); }, ocultando: () => ocultar };
   CM.iniciar();
   if (CM.logado()) abrirApp(); else iniciarLogin();
 })();

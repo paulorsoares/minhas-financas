@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f6e56">
+  <meta name="theme-color" content="#14161c">
   <title>Minhas Finanças</title>
   <link rel="stylesheet" href="css/app.css">
 </head>
@@ -115,6 +115,70 @@
       </section>
 
       <!-- Metas -->
+      <!-- Plano 2027 -->
+      <section id="v-plano" class="tela" hidden>
+        <div class="pl-topo">
+          <span class="pl-pilula" id="pl-contagem">—</span>
+          <h2 class="pl-titulo"><span id="pl-ano">2027</span> é o ano de <button type="button" class="pl-palavra" id="pl-palavra">…</button>.</h2>
+          <button type="button" class="pl-frase card-vidro" id="pl-frase"><span class="pl-aspas">❝</span><span id="pl-frase-txt">Toque para escrever a frase do seu ano.</span><span class="pl-lapis">✎</span></button>
+        </div>
+
+        <div class="card-vidro" id="pl-orcamento">
+          <div class="pl-cab"><h3>Cada mês <span class="sub" id="pl-orc-mes"></span></h3><button type="button" class="pl-btn" id="pl-orc-ajustar">✎ Ajustar</button></div>
+          <div class="pl-aneis" id="pl-aneis"></div>
+          <p class="pl-nota" id="pl-orc-nota"></p>
+          <div class="pl-editor" id="pl-orc-editor" hidden></div>
+        </div>
+
+        <div class="card-vidro" id="pl-sonhos">
+          <div class="pl-cab"><h3>Sonhos do ano</h3><button type="button" class="pl-btn" id="pl-sonhos-ver">Ver todos</button></div>
+          <div class="pl-sonhos" id="pl-sonhos-grade"></div>
+          <button type="button" class="pl-add" id="pl-sonho-novo">＋ Novo sonho</button>
+        </div>
+
+        <div class="card-vidro" id="pl-ano-card">
+          <div class="pl-cab"><h3>Seu ano</h3><span class="pl-legenda"><i class="d d-sonho"></i>Sonho <i class="d d-lista"></i>Viver <i class="d d-gasto"></i>Gasto</span></div>
+          <div class="pl-cal" id="pl-cal"></div>
+        </div>
+
+        <div class="card-vidro" id="pl-gastos">
+          <div class="pl-cab"><h3>Gastos do ano</h3><button type="button" class="pl-btn" id="pl-gasto-novo">＋ Adicionar</button></div>
+          <form class="pl-form" id="pl-gasto-form" hidden novalidate>
+            <input type="hidden" id="pg-id">
+            <input class="entrada" id="pg-item" placeholder="O que é? (ex.: IPVA)" maxlength="40">
+            <div class="grade2">
+              <input class="entrada" id="pg-valor" inputmode="decimal" placeholder="Valor total (R$)">
+              <input class="entrada" id="pg-parc" type="number" min="1" max="24" placeholder="Parcelas (1 = à vista)">
+            </div>
+            <label class="campo"><span>Mês em que vence / começa</span><input class="entrada" id="pg-mes" type="month"></label>
+            <div class="grade2"><button type="button" class="btn" id="pg-cancelar">Cancelar</button><button type="submit" class="btn btn-primario">Salvar</button></div>
+          </form>
+          <ul class="pl-gastos" id="pl-gastos-lista"></ul>
+          <p class="pl-nota" id="pl-gastos-total"></p>
+        </div>
+
+        <div class="card-vidro" id="pl-habitos">
+          <div class="pl-cab"><h3>Hábitos da semana</h3><button type="button" class="pl-btn" id="pl-habito-novo">＋ Hábito</button></div>
+          <form class="pl-form pl-form-linha" id="pl-habito-form" hidden novalidate>
+            <input class="entrada" id="ph-nome" placeholder="Ex.: Ler 20 minutos" maxlength="40">
+            <button type="submit" class="btn btn-primario btn-curto">Salvar</button>
+          </form>
+          <div class="pl-habitos" id="pl-habitos-grade"></div>
+        </div>
+
+        <div class="card-vidro" id="pl-lista">
+          <div class="pl-cab"><h3>Lista do ano</h3><span class="sub" id="pl-lista-cont"></span></div>
+          <p class="pl-sub-tit">Quero viver em <span id="pl-lista-ano">2027</span></p>
+          <ul class="pl-checks" id="pl-lista-itens"></ul>
+          <form class="pl-form pl-form-linha" id="pl-lista-form" novalidate>
+            <input class="entrada" id="pli-item" placeholder="＋ Adicionar (ex.: Conhecer uma cidade nova)" maxlength="60">
+            <input class="entrada pl-mes-curto" id="pli-mes" type="month" aria-label="Mês (opcional)">
+            <button type="submit" class="btn btn-primario btn-curto">OK</button>
+          </form>
+        </div>
+        <p class="rodape" id="pl-rodape">Tudo aqui também fica na aba "Plano 2027" da planilha.</p>
+      </section>
+
       <section id="v-metas" class="tela" hidden>
         <div class="card resumo-metas" id="m-topo">
           <div>
@@ -210,9 +274,9 @@
 
     <nav class="nav" id="nav" hidden>
       <button type="button" class="nav-op ativo" data-tela="v-resumo"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M14 2.5V10h7.5A8 8 0 0 0 14 2.5z"/></svg>Resumo</button>
-      <button type="button" class="nav-op" data-tela="v-projecao"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-8" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7h5v5" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Projeção</button>
+      <button type="button" class="nav-op" data-tela="v-plano"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 6.3L21 9l-5 4.4 1.6 6.6L12 16.6 6.4 20l1.6-6.6L3 9l6.6-.7z"/></svg>Plano</button>
       <button type="button" class="nav-mais" data-tela="v-lancar" aria-label="Novo lançamento">＋</button>
-      <button type="button" class="nav-op" data-tela="v-metas"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke-width="2"/><circle cx="12" cy="12" r="5" fill="none" stroke-width="2"/><circle cx="12" cy="12" r="1.8"/></svg>Metas</button>
+      <button type="button" class="nav-op" data-tela="v-projecao"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-8" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7h5v5" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Projeção</button>
       <button type="button" class="nav-op" data-tela="v-ajustes"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke-width="2.2" stroke-linecap="round"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="18" r="2.2"/></svg>Ajustes</button>
     </nav>
 
@@ -224,5 +288,6 @@
   <script src="js/conta-microsoft.js"></script>
   <script src="js/dados.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/plano.js"></script>
 </body>
 </html>

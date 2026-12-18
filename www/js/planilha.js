@@ -179,7 +179,8 @@
         criada_em: r['Criada em'] ? String(r['Criada em']) : null
       }));
     }
-    return { lanc, mensal, config, premissas, metas };
+    const plano = await lerPlano(p);
+    return { lanc, mensal, config, premissas, metas, plano };
   }
 
   // Cria ou reescreve a aba "Metas" com a tabela tblMetas
@@ -326,7 +327,125 @@
     return { buffer: out, adicionados, ignorados };
   }
 
-  const api = { lerPlanilha, acrescentarLancamentos, gravarMetas, addMes, mesesEntre, serialParaISO, isoParaSerial };
+  // ---------- Plano 2027: várias tabelas lado a lado numa aba só ----------
+  const ABA_PLANO = 'Plano 2027';
+  const BLOCOS_PLANO = [
+    { tabela: 'tblPlano', titulo: 'Ano', cols: ['Campo', 'Valor'] },
+    { tabela: 'tblOrcamento', titulo: 'Orçamento do mês', cols: ['Grupo', '% da renda', 'Categorias'] },
+    { tabela: 'tblGastosAno', titulo: 'Gastos do ano', cols: ['ID', 'Item', 'Valor', 'Mês', 'Parcelas'] },
+    { tabela: 'tblHabitos', titulo: 'Hábitos', cols: ['ID', 'Hábito'] },
+    { tabela: 'tblHabitosLog', titulo: 'Hábitos feitos', cols: ['Data', 'Hábito ID'] },
+    { tabela: 'tblLista', titulo: 'Lista do ano', cols: ['ID', 'Item', 'Mês', 'Feito'] },
+    { tabela: 'tblAportes', titulo: 'Aportes (guardei)', cols: ['ID', 'Data', 'Meta ID', 'Valor'] }
+  ];
+  function planoParaLinhas(pl) {
+    return {
+      tblPlano: [['Ano', pl.ano || 2027], ['Palavra', pl.palavra || ''], ['Frase', pl.frase || '']],
+      tblOrcamento: (pl.orcamento || []).map((g) => [g.grupo, g.pct, (g.categorias || []).join('; ')]),
+      tblGastosAno: (pl.gastosAno || []).map((g) => [g.id, g.item, r2(+g.valor || 0), g.mes || '', g.parcelas || 1]),
+      tblHabitos: (pl.habitos || []).map((h) => [h.id, h.habito]),
+      tblHabitosLog: (pl.habitosLog || []).map((x) => [x.data, x.habitoId]),
+      tblLista: (pl.lista || []).map((x) => [x.id, x.item, x.mes || '', x.feito ? 'Sim' : 'Não']),
+      tblAportes: (pl.aportes || []).map((a) => [a.id, a.data, a.metaId, r2(+a.valor || 0)])
+    };
+  }
+  function linhasParaPlano(t) {
+    const rows = (n) => (t[n] || []).filter((r) => r.some((v) => v !== null && v !== ''));
+    const campo = {}; rows('tblPlano').forEach((r) => { campo[r[0]] = r[1]; });
+    const s = (v) => (v == null ? '' : String(v));
+    return {
+      ano: +campo['Ano'] || 2027, palavra: s(campo['Palavra']), frase: s(campo['Frase']),
+      orcamento: rows('tblOrcamento').map((r) => ({ grupo: s(r[0]), pct: +r[1] || 0, categorias: s(r[2]).split(';').map((x) => x.trim()).filter(Boolean) })),
+      gastosAno: rows('tblGastosAno').map((r) => ({ id: s(r[0]), item: s(r[1]), valor: +r[2] || 0, mes: s(r[3]).slice(0, 7), parcelas: +r[4] || 1 })),
+      habitos: rows('tblHabitos').map((r) => ({ id: s(r[0]), habito: s(r[1]) })),
+      habitosLog: rows('tblHabitosLog').map((r) => ({ data: s(r[0]).slice(0, 10), habitoId: s(r[1]) })),
+      lista: rows('tblLista').map((r) => ({ id: s(r[0]), item: s(r[1]), mes: s(r[2]).slice(0, 7), feito: s(r[3]) === 'Sim' })),
+      aportes: rows('tblAportes').map((r) => ({ id: s(r[0]), data: s(r[1]).slice(0, 10), metaId: s(r[2]), valor: +r[3] || 0 }))
+    };
+  }
+
+  async function lerPlano(p) {
+    if (!p.tabelas.tblPlano) return null;
+    const sh = await p.txt(p.tabelas.tblPlano.sheetPath);
+    const t = {};
+    for (const b of BLOCOS_PLANO) {
+      const info = p.tabelas[b.tabela];
+      if (!info) { t[b.tabela] = []; continue; }
+      const lt = lerTabela(info, info.sheetPath === p.tabelas.tblPlano.sheetPath ? sh : await p.txt(info.sheetPath), p.shared);
+      t[b.tabela] = lt.rows.map((r) => lt.cols.map((c) => r[c]));
+    }
+    return linhasParaPlano(t);
+  }
+
+  async function gravarPlano(buffer, plano) {
+    const p = await abrir(buffer);
+    const dados = planoParaLinhas(plano);
+    // posição de cada bloco: colunas consecutivas com uma coluna vazia entre eles
+    let col = 1; const pos = [];
+    for (const b of BLOCOS_PLANO) { pos.push({ ...b, c1: col, c2: col + b.cols.length - 1, linhas: dados[b.tabela].length ? dados[b.tabela] : [b.cols.map(() => '')] }); col += b.cols.length + 1; }
+    const maxLinhas = Math.max(...pos.map((b) => b.linhas.length)) + 2;
+    const cel = (c, r, v) => (v === '' || v == null) ? '' : (typeof v === 'number' ? `<c r="${c}${r}"><v>${v}</v></c>` : `<c r="${c}${r}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`);
+    let rowsXml = '';
+    for (let r = 1; r <= maxLinhas; r++) {
+      let cs = '';
+      for (const b of pos) {
+        for (let j = 0; j < b.cols.length; j++) {
+          const L = colLetra(b.c1 + j);
+          if (r === 1) cs += j === 0 ? cel(L, r, b.titulo) : '';
+          else if (r === 2) cs += cel(L, r, b.cols[j]);
+          else { const ln = b.linhas[r - 3]; cs += ln ? cel(L, r, ln[j]) : ''; }
+        }
+      }
+      rowsXml += `<row r="${r}">${cs}</row>`;
+    }
+    const sheetData = `<sheetData>${rowsXml}</sheetData>`;
+    const ultCol = colLetra(pos[pos.length - 1].c2);
+    const dim = `A1:${ultCol}${maxLinhas}`;
+    const refDe = (b) => `${colLetra(b.c1)}2:${colLetra(b.c2)}${2 + b.linhas.length}`;
+    const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    if (p.tabelas.tblPlano) {
+      const shPath = p.tabelas.tblPlano.sheetPath;
+      let sh = await p.txt(shPath);
+      sh = sh.replace(/<sheetData\s*\/>|<sheetData>[\s\S]*?<\/sheetData>/, sheetData).replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="${dim}"/>`);
+      p.zip.file(shPath, sh);
+      for (const b of pos) {
+        const info = p.tabelas[b.tabela];
+        if (!info) continue;
+        const ref = refDe(b);
+        p.zip.file(info.tPath, info.tXml.replace(/(<table [^>]*\bref=")[^"]+"/, (_, a) => a + ref + '"').replace(/(<autoFilter ref=")[^"]+"/, (_, a) => a + ref + '"'));
+      }
+    } else {
+      const nomes = Object.keys(p.zip.files);
+      const prox = (re) => Math.max(0, ...nomes.map((n) => { const m = re.exec(n); return m ? +m[1] : 0; })) + 1;
+      const nSheet = prox(/^xl\/worksheets\/sheet(\d+)\.xml$/);
+      let nTab = prox(/^xl\/tables\/table(\d+)\.xml$/);
+      let maxId = 0;
+      for (const n of nomes.filter((x) => /^xl\/tables\/table\d+\.xml$/.test(x))) { const x = await p.txt(n); const m = /<table [^>]*\bid="(\d+)"/.exec(x); if (m) maxId = Math.max(maxId, +m[1]); }
+      const sheetPath = `xl/worksheets/sheet${nSheet}.xml`;
+      let rels = '', parts = '', ct = await p.txt('[Content_Types].xml');
+      pos.forEach((b, i) => {
+        const tabPath = `xl/tables/table${nTab}.xml`; const ref = refDe(b);
+        p.zip.file(tabPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="${NS}" id="${maxId + 1 + i}" name="${b.tabela}" displayName="${b.tabela}" ref="${ref}" totalsRowShown="0"><autoFilter ref="${ref}"/><tableColumns count="${b.cols.length}">${b.cols.map((c, j) => `<tableColumn id="${j + 1}" name="${esc(c)}"/>`).join('')}</tableColumns><tableStyleInfo name="TableStyleLight8" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>`);
+        rels += `<Relationship Id="rId${i + 1}" Type="${NSR}/table" Target="../tables/table${nTab}.xml"/>`;
+        parts += `<tablePart r:id="rId${i + 1}"/>`;
+        ct = ct.replace('</Types>', `<Override PartName="/${tabPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>`);
+        nTab++;
+      });
+      const larg = []; pos.forEach((b) => { b.cols.forEach((c, j) => larg.push(`<col min="${b.c1 + j}" max="${b.c1 + j}" width="${/Categorias|Item|Hábito|Valor$|Frase/.test(c) && j > 0 ? 30 : 13}" customWidth="1"/>`)); });
+      p.zip.file(sheetPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${NS}" xmlns:r="${NSR}"><dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${larg.join('')}</cols>${sheetData}<tableParts count="${pos.length}">${parts}</tableParts></worksheet>`);
+      p.zip.file(`xl/worksheets/_rels/sheet${nSheet}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`);
+      let wrels = await p.txt('xl/_rels/workbook.xml.rels');
+      let rid = 'rIdPlano', k = 1; while (wrels.includes(`Id="${rid}"`)) rid = 'rIdPlano' + (++k);
+      p.zip.file('xl/_rels/workbook.xml.rels', wrels.replace('</Relationships>', `<Relationship Id="${rid}" Type="${NSR}/worksheet" Target="worksheets/sheet${nSheet}.xml"/></Relationships>`));
+      const maxSheetId = Math.max(0, ...[...p.wb.matchAll(/<sheet [^>]*sheetId="(\d+)"/g)].map((m) => +m[1]));
+      p.zip.file('xl/workbook.xml', p.wb.replace('</sheets>', `<sheet name="${ABA_PLANO}" sheetId="${maxSheetId + 1}" r:id="${rid}"/></sheets>`));
+      p.zip.file('[Content_Types].xml', ct.replace('</Types>', `<Override PartName="/${sheetPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`));
+    }
+    const tipoSaida = (typeof module !== 'undefined' && module.exports) ? 'nodebuffer' : 'arraybuffer';
+    return p.zip.generateAsync({ type: tipoSaida, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  const api = { lerPlanilha, acrescentarLancamentos, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.Planilha = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,7 +4,7 @@
  */
 (function (raiz) {
   'use strict';
-  const K = { cache: 'mf.cache', fila: 'mf.fila', arquivo: 'mf.arquivo', ultimaSync: 'mf.ultimaSync', metas: 'mf.metas', metasAlteradas: 'mf.metasAlteradas', horizonte: 'mf.horizonte' };
+  const K = { cache: 'mf.cache', fila: 'mf.fila', arquivo: 'mf.arquivo', ultimaSync: 'mf.ultimaSync', metas: 'mf.metas', metasAlteradas: 'mf.metasAlteradas', horizonte: 'mf.horizonte', plano: 'mf.plano', planoAlterado: 'mf.planoAlterado' };
   const ARQUIVO_PADRAO = 'Controle 2026.xlsx';
   const P = () => raiz.Planilha;
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -62,15 +62,19 @@
         }
         const enviarMetas = ler(K.metasAlteradas, false);
         if (enviarMetas) { final = await P().gravarMetas(final, metas()); mudou = true; }
+        const enviarPlano = ler(K.planoAlterado, false);
+        if (enviarPlano) { final = await P().gravarPlano(final, plano()); mudou = true; }
         if (mudou) {
           try { await CM.enviar(id, eTag, final); }
           catch (e) { if (e.codigo === 'conflito' && tentativa === 0) continue; throw e; }
         }
         if (feitos.size) gravar(K.fila, fila().filter((x) => !feitos.has(x.id)));
         if (enviarMetas) gravar(K.metasAlteradas, false);
+        if (enviarPlano) gravar(K.planoAlterado, false);
         const dados = await P().lerPlanilha(final);
         gravar(K.cache, { ...dados, at: new Date().toISOString() });
         if (dados.metas && !ler(K.metasAlteradas, false)) gravar(K.metas, dados.metas);
+        if (dados.plano && !ler(K.planoAlterado, false)) gravar(K.plano, dados.plano);
         gravar(K.ultimaSync, new Date().toISOString());
         return { ok: true };
       }
@@ -277,6 +281,114 @@
   // ---------- metas ----------
   function metas() { return ler(K.metas, []); }
   function salvarMetas(lista) { gravar(K.metas, lista); gravar(K.metasAlteradas, true); avisar(); }
+  // ---------- Plano 2027 ----------
+  const ORC_PADRAO = [
+    { grupo: 'Necessidades', pct: 50, categorias: ['Contas fixas', 'Mercado', 'Carro', 'Casa', 'Saúde'] },
+    { grupo: 'Desejos', pct: 30, categorias: ['Alimentação fora', 'Assinaturas', 'Vestuário', 'Lazer/Viagem', 'Jogos/Apps', 'Compras online', 'Outros'] },
+    { grupo: 'Futuro', pct: 20, categorias: ['Aportes'] }
+  ];
+  const novoIdP = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function plano() {
+    const pl = ler(K.plano, null) || {};
+    return {
+      ano: pl.ano || 2027, palavra: pl.palavra || '', frase: pl.frase || '',
+      orcamento: pl.orcamento && pl.orcamento.length ? pl.orcamento : ORC_PADRAO,
+      gastosAno: pl.gastosAno || [], habitos: pl.habitos || [], habitosLog: pl.habitosLog || [],
+      lista: pl.lista || [], aportes: pl.aportes || []
+    };
+  }
+  function salvarPlano(pl) { gravar(K.plano, pl); gravar(K.planoAlterado, true); avisar(); }
+  function alterarPlano(fn) { const pl = plano(); fn(pl); salvarPlano(pl); return pl; }
+  function planoPendente() { return ler(K.planoAlterado, false); }
+
+  // itens de lista (gastos, hábitos, lista): adiciona/edita/remove
+  function salvarItem(colecao, item, prefixo) {
+    return alterarPlano((pl) => {
+      const arr = pl[colecao];
+      const i = item.id ? arr.findIndex((x) => x.id === item.id) : -1;
+      if (i >= 0) arr[i] = { ...arr[i], ...item }; else arr.push({ ...item, id: novoIdP(prefixo) });
+    });
+  }
+  function removerItem(colecao, id) {
+    return alterarPlano((pl) => {
+      pl[colecao] = pl[colecao].filter((x) => x.id !== id);
+      if (colecao === 'habitos') pl.habitosLog = pl.habitosLog.filter((x) => x.habitoId !== id);
+    });
+  }
+  function alternarHabito(habitoId, data) {
+    return alterarPlano((pl) => {
+      const i = pl.habitosLog.findIndex((x) => x.habitoId === habitoId && x.data === data);
+      if (i >= 0) pl.habitosLog.splice(i, 1); else pl.habitosLog.push({ data, habitoId });
+    });
+  }
+
+  // orçamento 50/30/20 de um mês (fatura)
+  function orcamentoMes(mes) {
+    const pl = plano();
+    const ls = linhas();
+    const r = resumo(mes, ls);
+    const renda = r.receitas > 0 ? r.receitas : soma(ls.filter((l) => l.movimento === 'Receita' && l.tipo === 'Recorrente' && l.primeiro_mes <= mes && l.ultimo_mes >= mes), (l) => l.valor_parcela);
+    const desp = ativosEm(ls, mes).filter((l) => l.movimento === 'Despesa');
+    const fixas = r.fixas || (premissas().contas_fixas || 0);
+    const aportesMes = soma(pl.aportes.filter((a) => (a.data || '').slice(0, 7) === mes.slice(0, 7)), (a) => +a.valor || 0);
+    const usadas = new Set();
+    const grupos = pl.orcamento.map((g) => {
+      let gasto = 0;
+      g.categorias.forEach((c) => {
+        usadas.add(c);
+        if (c === 'Contas fixas') gasto += fixas;
+        else if (c === 'Aportes') gasto += aportesMes;
+        else gasto += soma(desp.filter((l) => l.categoria === c), (l) => l.valor_parcela);
+      });
+      const limite = r2(renda * g.pct / 100);
+      return { grupo: g.grupo, pct: g.pct, categorias: g.categorias, gasto: r2(gasto), limite, uso: limite > 0 ? gasto / limite : 0 };
+    });
+    const semGrupo = [...new Set(desp.map((l) => l.categoria))].filter((c) => !usadas.has(c));
+    const gastoPlano = soma(grupos.filter((g) => !g.categorias.includes('Aportes')), (g) => g.gasto);
+    const limiteGastos = soma(grupos.filter((g) => !g.categorias.includes('Aportes')), (g) => g.limite);
+    return { mes, renda: r2(renda), grupos, semGrupo, gastoPlano: r2(gastoPlano), limiteGastos: r2(limiteGastos) };
+  }
+
+  // gastos do ano: quanto separar por mês
+  function gastosAno() {
+    const pl = plano();
+    const ini = mesAtual() > pl.ano + '-01-01' ? mesAtual() : pl.ano + '-01-01';
+    const itens = pl.gastosAno.map((g) => {
+      const venc = (g.mes || pl.ano + '-12') + '-01';
+      const n = +g.parcelas || 1;
+      const meses = n > 1 ? n : Math.max(1, P().mesesEntre(ini, venc) + 1);
+      return { ...g, porMes: r2((+g.valor || 0) / meses), forma: n > 1 ? n + 'x' : 'à vista' };
+    }).sort((a, b) => String(a.mes).localeCompare(String(b.mes)));
+    return { itens, totalMes: r2(soma(itens, (i) => i.porMes)) };
+  }
+
+  // calendário do ano: o que acontece em cada mês
+  function calendario() {
+    const pl = plano();
+    const meses = [];
+    for (let i = 1; i <= 12; i++) meses.push({ mes: pl.ano + '-' + String(i).padStart(2, '0'), itens: [] });
+    const achar = (m) => meses.find((x) => x.mes === (m || '').slice(0, 7));
+    metas().forEach((m) => { const x = achar(m.prazo); if (x) x.itens.push({ tipo: 'sonho', texto: m.descricao }); });
+    pl.gastosAno.forEach((g) => { const x = achar(g.mes); if (x) x.itens.push({ tipo: 'gasto', texto: g.item }); });
+    pl.lista.forEach((l) => { const x = achar(l.mes); if (x) x.itens.push({ tipo: 'lista', texto: l.item, feito: l.feito }); });
+    return meses;
+  }
+
+  // semana atual dos hábitos (segunda a domingo)
+  function semanaHabitos(refISO) {
+    const pl = plano();
+    const ref = new Date((refISO || hojeISO()) + 'T12:00:00');
+    const dow = (ref.getDay() + 6) % 7; // 0 = segunda
+    const dias = [];
+    for (let i = 0; i < 7; i++) { const d = new Date(ref); d.setDate(ref.getDate() - dow + i); dias.push(d.toISOString().slice(0, 10)); }
+    const feitos = new Set(pl.habitosLog.map((x) => x.habitoId + '|' + x.data));
+    return { dias, hoje: hojeISO(), habitos: pl.habitos.map((h) => ({ ...h, marcados: dias.map((d) => feitos.has(h.id + '|' + d)), total: dias.filter((d) => feitos.has(h.id + '|' + d)).length })) };
+  }
+
+  function registrarAporte(metaId, valor) {
+    alterarPlano((pl) => { pl.aportes.push({ id: novoIdP('a'), data: hojeISO(), metaId, valor: r2(+valor) }); });
+  }
+
   function salvarMeta(m) {
     const lista = metas();
     const i = lista.findIndex((x) => x.id === m.id);
@@ -343,6 +455,7 @@
     estado, ouvir: (f) => estado.ouvintes.push(f), arquivo, definirArquivo, cache, fila, ultimaSync,
     adicionar, remover, sincronizar, painel, mesesDisponiveis, sugestoes, config,
     premissas, projecao, horizonte, definirHorizonte, alertas, ritmo, mediasCategoria,
-    metas, salvarMeta, excluirMeta, metasPendentes, planoMeta, mesAtual
+    metas, salvarMeta, excluirMeta, metasPendentes, planoMeta, mesAtual,
+    plano, alterarPlano, planoPendente, salvarItem, removerItem, alternarHabito, orcamentoMes, gastosAno, calendario, semanaHabitos, registrarAporte, hojeISO
   };
 })(window);
