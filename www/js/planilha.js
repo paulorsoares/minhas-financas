@@ -138,13 +138,13 @@
       }));
     }
     // listas da aba Config (contas e categorias), se existir
-    const config = { contas: [], categoriasDespesa: [], categoriasReceita: [] };
+    const config = { contas: [], categoriasDespesa: [], categoriasReceita: [], cartoes: {} };
     const cfgPath = p.abas['Config'];
     if (cfgPath) {
       const cfg = lerCelulas(await p.txt(cfgPath), p.shared, 2, 40, 1, 6);
       for (let r = 2; r <= 40; r++) {
         const v = cfg[r] || {};
-        if (r <= 20 && v[0] && typeof v[0] === 'string' && !/^Dia de fechamento|^Para criar/.test(v[0])) config.contas.push(v[0]);
+        if (r <= 20 && v[0] && typeof v[0] === 'string' && !/^Dia de fechamento|^Para criar/.test(v[0])) { config.contas.push(v[0]); config.cartoes[v[0]] = { cartao: v[1] === 'Sim', fechamento: num(v[2]) || null }; }
         if (v[4] && typeof v[4] === 'string') (v[5] === 'Receita' ? config.categoriasReceita : config.categoriasDespesa).push(v[4]);
       }
     }
@@ -180,7 +180,8 @@
       }));
     }
     const plano = await lerPlano(p);
-    return { lanc, mensal, config, premissas, metas, plano };
+    const { fixas, saldos, cartoes, meses } = await lerApp(p);
+    return { lanc, mensal, config, premissas, metas, plano, fixas, saldos, cartoes, meses };
   }
 
   // Cria ou reescreve a aba "Metas" com a tabela tblMetas
@@ -239,6 +240,125 @@
     return p.zip.generateAsync({ type: tipoSaida, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
+  // resultado das fórmulas J a N de um lançamento
+  function calcular(pd, valor, refMes) {
+    const tipo = pd.tipo;
+    const parc = tipo === 'Parcelado' ? Math.max(1, parseInt(pd.parcelas, 10) || 1) : null;
+    const qtd = parc || 1;
+    const primeiro = pd.mes_fatura.slice(0, 7) + '-01';
+    const ultimo = tipo === 'Recorrente' ? '2099-12-01' : addMes(primeiro, qtd - 1);
+    const vparc = valor / qtd;
+    let sit;
+    if (refMes < primeiro) sit = 'A iniciar';
+    else if (refMes > ultimo) sit = 'Quitada';
+    else if (tipo === 'Parcelado') sit = String(mesesEntre(primeiro, refMes) + 1).padStart(2, '0') + '/' + String(qtd).padStart(2, '0');
+    else sit = tipo === 'Recorrente' ? 'Fixo' : 'À vista';
+    const saldo = tipo === 'Parcelado' && pd.movimento !== 'Receita' ? vparc * Math.max(0, Math.min(qtd, mesesEntre(refMes, ultimo) + 1)) : 0;
+    return { tipo, parc, primeiro, ultimo, vparc, sit, saldo };
+  }
+  const chaveLanc = (data, conta, desc, valor, mes) => [data || '', conta || '', String(desc || '').trim().toLowerCase(), r2(+valor || 0).toFixed(2), (mes || '').slice(0, 7)].join('|');
+  const isoOuNada = (v) => (typeof v === 'number' && v > 0 ? serialParaISO(v) : null);
+  const chaveDaLinha = (o) => chaveLanc(isoOuNada(o['Data']), o['Conta/Cartão'] || 'Sem conta', o['Descrição'], o['Valor total'], isoOuNada(o['1º mês']));
+  const chaveDoLanc = (l) => chaveLanc(l.data, l.conta, l.descricao, l.valor_total, l.primeiro_mes);
+
+  /*
+   * Corrige e exclui linhas da tblLanc. ops: [{ id, acao: 'corrigir'|'excluir', linha, chave, dados }]
+   * A linha só é tocada se ainda for o mesmo lançamento (chave). Ao excluir, o conteúdo das
+   * linhas de baixo sobe e a tabela encolhe; estilos e fórmulas de cada linha ficam onde estão.
+   */
+  async function alterarLancamentos(buffer, ops, hojeISO) {
+    const p = await abrir(buffer);
+    const tl = p.tabelas.tblLanc;
+    if (!tl) throw new Error('Não encontrei a tabela tblLanc na planilha.');
+    let sh = await p.txt(tl.sheetPath);
+    const t = lerTabela(tl, sh, p.shared);
+    const prim = t.ref.r1 + 1, ultima = t.ref.rUlt;
+    const FIXAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], CALC = ['J', 'K', 'L', 'M', 'N'];
+    const hoje = hojeISO || new Date().toISOString().slice(0, 10);
+    const refMes = hoje.slice(0, 7) + '-01';
+
+    const fisicas = new Map();
+    for (const m of sh.matchAll(/<row [^>]*\br="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g)) { const n = +m[1]; if (n >= prim && n <= ultima) fisicas.set(n, m[0]); }
+    const itens = t.rows.map((obj) => {
+      const cel = {};
+      for (const c of (fisicas.get(obj._linha) || '').matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const tt = (/\bt="[^"]+"/.exec(c[2]) || [''])[0];
+        cel[c[1]] = { t: tt, corpo: CALC.includes(c[1]) ? ((/<v>[\s\S]*?<\/v>/.exec(c[3] || '') || [''])[0]) : (c[3] || '') };
+      }
+      return { obj, cel, linha: obj._linha };
+    });
+    const originais = itens.slice();
+    const texto = (v) => (v == null || v === '' ? { t: '', corpo: '' } : { t: 't="inlineStr"', corpo: `<is><t>${esc(v)}</t></is>` });
+    const numero = (v) => (v == null || v === '' ? { t: '', corpo: '' } : { t: '', corpo: `<v>${v}</v>` });
+
+    const feitos = [], perdidos = [];
+    let excluiu = false;
+    for (const op of ops) {
+      let i = itens.findIndex((x) => x.linha === op.linha && x.obj['Movimento'] && chaveDaLinha(x.obj) === op.chave);
+      if (i < 0) {
+        const iguais = itens.map((x, k) => k).filter((k) => itens[k].obj['Movimento'] && chaveDaLinha(itens[k].obj) === op.chave);
+        if (iguais.length !== 1) { perdidos.push(op.id); continue; }
+        i = iguais[0];
+      }
+      if (op.acao === 'excluir') {
+        if (itens.length === 1) throw new Error('A tabela precisa ter pelo menos um lançamento.');
+        itens.splice(i, 1); excluiu = true; feitos.push(op.id); continue;
+      }
+      const d = op.dados, valor = r2(+d.valor_total), k = calcular(d, valor, refMes);
+      const x = { obj: { ...itens[i].obj }, cel: { ...itens[i].cel }, linha: itens[i].linha };
+      const por = (col, nome, v, cel) => { if (x.obj[nome] === v || (x.obj[nome] == null && (v == null || v === ''))) return; x.obj[nome] = v; x.cel[col] = cel(v); };
+      por('A', 'Data', d.data ? isoParaSerial(d.data) : null, numero);
+      por('B', 'Movimento', d.movimento, texto); por('C', 'Conta/Cartão', d.conta, texto);
+      por('D', 'Descrição', String(d.descricao).trim(), texto); por('E', 'Categoria', d.categoria || null, texto);
+      por('F', 'Tipo', k.tipo, texto); por('G', 'Nº parcelas', k.parc, numero);
+      if (r2(+x.obj['Valor total'] || 0) !== valor) por('H', 'Valor total', valor, numero);
+      if (isoOuNada(x.obj['1º mês']) !== k.primeiro) por('I', 'Mês (manual)', isoParaSerial(k.primeiro), numero);
+      x.obj['1º mês'] = isoParaSerial(k.primeiro);
+      x.cel.J = numero(isoParaSerial(k.primeiro)); x.cel.K = numero(isoParaSerial(k.ultimo)); x.cel.L = numero(+k.vparc.toFixed(10));
+      x.cel.M = { t: 't="str"', corpo: `<v>${esc(k.sit)}</v>` }; x.cel.N = numero(+k.saldo.toFixed(10));
+      itens[i] = x; feitos.push(op.id);
+    }
+    if (!feitos.length) return { buffer: null, feitos, perdidos };
+
+    const novaUltima = prim + itens.length - 1;
+    const trocas = new Map();
+    for (let n = prim; n <= ultima; n++) {
+      const idx = n - prim;
+      if (n > novaUltima) { trocas.set(n, ''); continue; }
+      if (itens[idx] === originais[idx]) continue;
+      const fis = fisicas.get(n), it = itens[idx];
+      if (!fis) throw new Error('A linha ' + n + ' da planilha está vazia; nada foi gravado.');
+      const vistos = new Set();
+      let nova = fis.replace(/<c r="([A-Z]+)\d+"([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g, (tudo, col, attrs, _f, corpo) => {
+        if (!FIXAS.includes(col) && !CALC.includes(col)) return tudo;
+        vistos.add(col);
+        const c = it.cel[col] || { t: '', corpo: '' };
+        const base = attrs.replace(/\s*\bt="[^"]+"/, '').trimEnd() + (c.t ? ' ' + c.t : '');
+        const f = CALC.includes(col) ? ((/<f\b[^>]*?(?:\/>|>[\s\S]*?<\/f>)/.exec(corpo || '') || [''])[0]) : '';
+        return f || c.corpo ? `<c r="${col}${n}"${base}>${f}${c.corpo}</c>` : `<c r="${col}${n}"${base}/>`;
+      });
+      if (FIXAS.some((c) => it.cel[c] && it.cel[c].corpo && !vistos.has(c))) throw new Error('A linha ' + n + ' da planilha tem um formato que não reconheço; nada foi gravado.');
+      trocas.set(n, nova);
+    }
+    sh = sh.replace(/<row [^>]*\br="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g, (m, n) => (trocas.has(+n) ? trocas.get(+n) : m));
+    if (excluiu) {
+      sh = sh.replace(/<dimension ref="([A-Z]+\d+):([A-Z]+)(\d+)"\/>/, (m, a, b, n) => (+n === ultima ? `<dimension ref="${a}:${b}${novaUltima}"/>` : m));
+      sh = sh.replace(new RegExp('(<xm:sqref>[A-Z]+' + prim + ':[A-Z]+)' + ultima + '(</xm:sqref>)', 'g'), (_, a, b) => a + novaUltima + b);
+      const ref = `${colLetra(t.ref.c1)}${t.ref.r1}:${colLetra(t.ref.c2)}${novaUltima}`;
+      p.zip.file(tl.tPath, tl.tXml.replace(/(<table [^>]*\bref=")[^"]+"/, (_, a) => a + ref + '"').replace(/(<autoFilter ref=")[^"]+"/, (_, a) => a + ref + '"'));
+      // a ordem de cálculo cita as células removidas; o Excel recria esse arquivo sozinho
+      if (p.zip.file('xl/calcChain.xml')) {
+        p.zip.remove('xl/calcChain.xml');
+        p.zip.file('[Content_Types].xml', (await p.txt('[Content_Types].xml')).replace(/<Override [^>]*calcChain[^>]*\/>/, ''));
+        p.zip.file('xl/_rels/workbook.xml.rels', (await p.txt('xl/_rels/workbook.xml.rels')).replace(/<Relationship [^>]*calcChain[^>]*\/>/, ''));
+      }
+    }
+    p.zip.file(tl.sheetPath, sh);
+    if (!/fullCalcOnLoad/.test(p.wb)) p.zip.file('xl/workbook.xml', p.wb.replace('<calcPr ', '<calcPr fullCalcOnLoad="1" '));
+    return { buffer: await gerar(p), feitos, perdidos };
+  }
+  const gerar = (p) => p.zip.generateAsync({ type: (typeof module !== 'undefined' && module.exports) ? 'nodebuffer' : 'arraybuffer', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+
   async function acrescentarLancamentos(buffer, pendentes, hojeISO) {
     const p = await abrir(buffer);
     const tl = p.tabelas.tblLanc;
@@ -283,19 +403,7 @@
       if (existentes.has(k)) { ignorados.push(pd.id); continue; }
       existentes.add(k);
       n++;
-      const tipo = pd.tipo;
-      const parc = tipo === 'Parcelado' ? Math.max(1, parseInt(pd.parcelas, 10) || 1) : null;
-      const qtd = parc || 1;
-      const primeiro = pd.mes_fatura.slice(0, 7) + '-01';
-      const ultimo = tipo === 'Recorrente' ? '2099-12-01' : addMes(primeiro, (tipo === 'Parcelado' ? qtd : 1) - 1);
-      const vparc = tipo === 'Parcelado' ? valor / qtd : valor;
-      let sit;
-      if (refMes < primeiro) sit = 'A iniciar';
-      else if (refMes > ultimo) sit = 'Quitada';
-      else if (tipo === 'Parcelado') sit = String(mesesEntre(primeiro, refMes) + 1).padStart(2, '0') + '/' + String(qtd).padStart(2, '0');
-      else sit = tipo === 'Recorrente' ? 'Fixo' : 'À vista';
-      let saldo = 0;
-      if (tipo === 'Parcelado' && pd.movimento !== 'Receita') saldo = vparc * Math.max(0, Math.min(qtd, mesesEntre(refMes, ultimo) + 1));
+      const { tipo, parc, primeiro, ultimo, vparc, sit, saldo } = calcular(pd, valor, refMes);
       const cel = [
         celNum('A', n, pd.data ? isoParaSerial(pd.data) : null),
         celTxt('B', n, pd.movimento), celTxt('C', n, pd.conta), celTxt('D', n, String(pd.descricao).trim()),
@@ -377,12 +485,40 @@
     return linhasParaPlano(t);
   }
 
-  async function gravarPlano(buffer, plano) {
+  const gravarPlano = (buffer, plano) => gravarBlocos(buffer, ABA_PLANO, BLOCOS_PLANO, planoParaLinhas(plano), 'rIdPlano');
+
+  // ---------- Contas fixas e saldos do app ----------
+  const ABA_APP = 'App';
+  const BLOCOS_APP = [
+    { tabela: 'tblFixas', titulo: 'Contas fixas', cols: ['ID', 'Conta', 'Valor', 'Dia', 'Início', 'Fim', 'Varia'] },
+    { tabela: 'tblSaldos', titulo: 'Saldos em conta', cols: ['Conta', 'Tipo', 'Saldo', 'Atualizado em'] },
+    { tabela: 'tblCartoes', titulo: 'Cartões', cols: ['Cartão', 'Fecha dia', 'Vence dia'] },
+    { tabela: 'tblMeses', titulo: 'Valor real e pagamento por mês', cols: ['Mês', 'Conta ID', 'Valor real', 'Pago em'] }
+  ];
+  async function lerApp(p) {
+    const ler = async (nome) => { const info = p.tabelas[nome]; return info ? lerTabela(info, await p.txt(info.sheetPath), p.shared).rows : null; };
+    const s = (v) => (v == null || v === '' ? null : String(v));
+    const f = await ler('tblFixas'), c = await ler('tblSaldos'), k = await ler('tblCartoes'), m = await ler('tblMeses');
+    return {
+      fixas: f && f.filter((r) => r['Conta']).map((r) => ({ id: String(r['ID']), conta: String(r['Conta']), valor: r2(+r['Valor'] || 0), dia: +r['Dia'] || null, inicio: s(r['Início']), fim: s(r['Fim']), varia: r['Varia'] === 'Sim' })),
+      cartoes: (k || []).filter((r) => r['Cartão']).map((r) => ({ conta: String(r['Cartão']), fecha: +r['Fecha dia'] || null, vence: +r['Vence dia'] || null })),
+      meses: (m || []).filter((r) => r['Mês'] && r['Conta ID']).map((r) => ({ mes: String(r['Mês']), id: String(r['Conta ID']), valor: typeof r['Valor real'] === 'number' ? r2(r['Valor real']) : null, pago: s(r['Pago em']) })),
+      saldos: c && c.filter((r) => r['Conta']).map((r) => ({ conta: String(r['Conta']), tipo: s(r['Tipo']) || 'Conta', saldo: r2(+r['Saldo'] || 0), em: s(r['Atualizado em']) }))
+    };
+  }
+  const gravarApp = (buffer, { fixas, saldos, cartoes = [], meses = [] }) => gravarBlocos(buffer, ABA_APP, BLOCOS_APP, {
+    tblFixas: fixas.map((f) => [f.id, f.conta, r2(f.valor), f.dia || '', f.inicio || '', f.fim || '', f.varia ? 'Sim' : '']),
+    tblSaldos: saldos.map((x) => [x.conta, x.tipo, r2(x.saldo), x.em || '']),
+    tblCartoes: cartoes.map((x) => [x.conta, x.fecha || '', x.vence || '']),
+    tblMeses: meses.map((x) => [x.mes, x.id, x.valor == null ? '' : r2(x.valor), x.pago || ''])
+  }, 'rIdApp');
+
+  async function gravarBlocos(buffer, ABA, BLOCOS, dados, ridBase) {
     const p = await abrir(buffer);
-    const dados = planoParaLinhas(plano);
+    const existente = p.tabelas[BLOCOS[0].tabela];
     // posição de cada bloco: colunas consecutivas com uma coluna vazia entre eles
     let col = 1; const pos = [];
-    for (const b of BLOCOS_PLANO) { pos.push({ ...b, c1: col, c2: col + b.cols.length - 1, linhas: dados[b.tabela].length ? dados[b.tabela] : [b.cols.map(() => '')] }); col += b.cols.length + 1; }
+    for (const b of BLOCOS) { pos.push({ ...b, c1: col, c2: col + b.cols.length - 1, linhas: dados[b.tabela].length ? dados[b.tabela] : [b.cols.map(() => '')] }); col += b.cols.length + 1; }
     const maxLinhas = Math.max(...pos.map((b) => b.linhas.length)) + 2;
     const cel = (c, r, v) => (v === '' || v == null) ? '' : (typeof v === 'number' ? `<c r="${c}${r}"><v>${v}</v></c>` : `<c r="${c}${r}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`);
     let rowsXml = '';
@@ -403,8 +539,8 @@
     const dim = `A1:${ultCol}${maxLinhas}`;
     const refDe = (b) => `${colLetra(b.c1)}2:${colLetra(b.c2)}${2 + b.linhas.length}`;
     const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-    if (p.tabelas.tblPlano) {
-      const shPath = p.tabelas.tblPlano.sheetPath;
+    if (existente) {
+      const shPath = existente.sheetPath;
       let sh = await p.txt(shPath);
       sh = sh.replace(/<sheetData\s*\/>|<sheetData>[\s\S]*?<\/sheetData>/, sheetData).replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="${dim}"/>`);
       p.zip.file(shPath, sh);
@@ -435,17 +571,17 @@
       p.zip.file(sheetPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${NS}" xmlns:r="${NSR}"><dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${larg.join('')}</cols>${sheetData}<tableParts count="${pos.length}">${parts}</tableParts></worksheet>`);
       p.zip.file(`xl/worksheets/_rels/sheet${nSheet}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`);
       let wrels = await p.txt('xl/_rels/workbook.xml.rels');
-      let rid = 'rIdPlano', k = 1; while (wrels.includes(`Id="${rid}"`)) rid = 'rIdPlano' + (++k);
+      let rid = ridBase, k = 1; while (wrels.includes(`Id="${rid}"`)) rid = ridBase + (++k);
       p.zip.file('xl/_rels/workbook.xml.rels', wrels.replace('</Relationships>', `<Relationship Id="${rid}" Type="${NSR}/worksheet" Target="worksheets/sheet${nSheet}.xml"/></Relationships>`));
       const maxSheetId = Math.max(0, ...[...p.wb.matchAll(/<sheet [^>]*sheetId="(\d+)"/g)].map((m) => +m[1]));
-      p.zip.file('xl/workbook.xml', p.wb.replace('</sheets>', `<sheet name="${ABA_PLANO}" sheetId="${maxSheetId + 1}" r:id="${rid}"/></sheets>`));
+      p.zip.file('xl/workbook.xml', p.wb.replace('</sheets>', `<sheet name="${ABA}" sheetId="${maxSheetId + 1}" r:id="${rid}"/></sheets>`));
       p.zip.file('[Content_Types].xml', ct.replace('</Types>', `<Override PartName="/${sheetPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`));
     }
     const tipoSaida = (typeof module !== 'undefined' && module.exports) ? 'nodebuffer' : 'arraybuffer';
     return p.zip.generateAsync({ type: tipoSaida, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
-  const api = { lerPlanilha, acrescentarLancamentos, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
+  const api = { lerPlanilha, acrescentarLancamentos, alterarLancamentos, chaveDoLanc, gravarApp, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.Planilha = api;
 })(typeof window !== 'undefined' ? window : globalThis);

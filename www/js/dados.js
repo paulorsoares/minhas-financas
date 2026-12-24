@@ -4,8 +4,8 @@
  */
 (function (raiz) {
   'use strict';
-  const K = { cache: 'mf.cache', fila: 'mf.fila', arquivo: 'mf.arquivo', ultimaSync: 'mf.ultimaSync', metas: 'mf.metas', metasAlteradas: 'mf.metasAlteradas', horizonte: 'mf.horizonte', plano: 'mf.plano', planoAlterado: 'mf.planoAlterado' };
-  const ARQUIVO_PADRAO = 'Controle 2026.xlsx';
+  const K = { cache: 'mf.cache', fila: 'mf.fila', arquivo: 'mf.arquivo', ultimaSync: 'mf.ultimaSync', metas: 'mf.metas', metasAlteradas: 'mf.metasAlteradas', horizonte: 'mf.horizonte', plano: 'mf.plano', planoAlterado: 'mf.planoAlterado', ops: 'mf.ops', app: 'mf.app', appAlterado: 'mf.appAlterado' };
+  const ARQUIVO_PADRAO = 'Controle teste.xlsx'; // vira Controle.xlsx na virada do ano
   const P = () => raiz.Planilha;
   const r2 = (v) => Math.round(v * 100) / 100;
   const ler = (k, padrao) => { try { const v = localStorage.getItem(k); return v == null ? padrao : JSON.parse(v); } catch (e) { return padrao; } };
@@ -30,14 +30,44 @@
   }
   function remover(id) { gravar(K.fila, fila().filter((x) => x.id !== id)); avisar(); }
 
-  // Linhas da planilha + fila, no mesmo formato
+  // ---------- corrigir e excluir ----------
+  function ops() { return ler(K.ops, []); }
+  const paraDados = (l) => ({ data: l.data || null, movimento: l.movimento, conta: l.conta, descricao: l.descricao, categoria: l.categoria === 'Sem categoria' ? null : l.categoria, tipo: l.tipo, parcelas: l.tipo === 'Parcelado' ? l.parcelas : null, valor_total: +l.valor_total, mes_fatura: l.primeiro_mes });
+  function enfileirar(op) { const o = { ...op, id: novoId() }; gravar(K.ops, ops().concat(o)); avisar(); return o.id; }
+  function corrigir(l, mudancas) {
+    const dados = { ...paraDados(l), ...mudancas };
+    if (l.pendente) { gravar(K.fila, fila().map((x) => (x.id === l.id ? { ...x, ...dados } : x))); avisar(); return null; }
+    return enfileirar({ acao: 'corrigir', linha: l.linha, chave: P().chaveDoLanc(l), dados });
+  }
+  function excluir(l) {
+    if (l.pendente) { remover(l.id); return null; }
+    return enfileirar({ acao: 'excluir', linha: l.linha, chave: P().chaveDoLanc(l) });
+  }
+  function desfazer(id) { const antes = ops(), dep = antes.filter((o) => o.id !== id); gravar(K.ops, dep); avisar(); return dep.length < antes.length; }
+  function aplicarOps(base) {
+    let ls = base;
+    ops().forEach((o) => {
+      let i = ls.findIndex((l) => l.linha === o.linha && P().chaveDoLanc(l) === o.chave);
+      if (i < 0) i = ls.findIndex((l) => P().chaveDoLanc(l) === o.chave);
+      if (i < 0) return;
+      if (o.acao === 'excluir') { ls = ls.filter((_, k) => k !== i); return; }
+      const d = o.dados, n = d.tipo === 'Parcelado' ? Math.max(1, +d.parcelas || 1) : 1;
+      ls = ls.map((l, k) => (k !== i ? l : {
+        ...l, data: d.data, movimento: d.movimento, conta: d.conta, descricao: String(d.descricao).trim(), categoria: d.categoria || 'Sem categoria', tipo: d.tipo, parcelas: n,
+        valor_total: r2(+d.valor_total), primeiro_mes: d.mes_fatura, ultimo_mes: d.tipo === 'Recorrente' ? '2099-12-01' : P().addMes(d.mes_fatura, n - 1), valor_parcela: r2(+d.valor_total / n)
+      }));
+    });
+    return ls;
+  }
+
+  // Linhas da planilha + correções + fila, no mesmo formato
   function linhas() {
     const c = cache();
-    const base = c ? c.lanc : [];
+    const base = aplicarOps(c ? c.lanc : []);
     const pend = fila().map((a) => {
       const n = a.tipo === 'Parcelado' ? Math.max(1, +a.parcelas || 1) : 1;
       return {
-        id: a.id, data: a.data, movimento: a.movimento, conta: a.conta, descricao: a.descricao, categoria: a.categoria,
+        id: a.id, data: a.data, movimento: a.movimento, conta: a.conta, descricao: a.descricao, categoria: a.categoria || 'Sem categoria',
         tipo: a.tipo, parcelas: n, valor_total: +a.valor_total, primeiro_mes: a.mes_fatura,
         ultimo_mes: a.tipo === 'Recorrente' ? '2099-12-01' : P().addMes(a.mes_fatura, n - 1),
         valor_parcela: r2(+a.valor_total / n), pendente: true
@@ -56,10 +86,20 @@
         let final = buffer, mudou = false, feitos = new Set();
         const pend = fila();
         if (pend.length) {
-          const r = await P().acrescentarLancamentos(final, pend);
+          const r = await P().acrescentarLancamentos(final, pend, hojeISO());
           if (r.buffer) { final = r.buffer; mudou = true; }
           feitos = new Set(r.adicionados.concat(r.ignorados));
         }
+        const fazer = ops();
+        let resolvidas = new Set();
+        if (fazer.length) {
+          const r = await P().alterarLancamentos(final, fazer, hojeISO());
+          if (r.buffer) { final = r.buffer; mudou = true; }
+          resolvidas = new Set(r.feitos.concat(r.perdidos));
+          if (r.perdidos.length) estado.aviso = r.perdidos.length + ' alteração não foi feita: o lançamento mudou na planilha.';
+        }
+        const appEnviado = ler(K.appAlterado, false) ? JSON.stringify(app()) : null;
+        if (appEnviado) { final = await P().gravarApp(final, JSON.parse(appEnviado)); mudou = true; }
         const enviarMetas = ler(K.metasAlteradas, false);
         if (enviarMetas) { final = await P().gravarMetas(final, metas()); mudou = true; }
         const enviarPlano = ler(K.planoAlterado, false);
@@ -69,10 +109,13 @@
           catch (e) { if (e.codigo === 'conflito' && tentativa === 0) continue; throw e; }
         }
         if (feitos.size) gravar(K.fila, fila().filter((x) => !feitos.has(x.id)));
+        if (resolvidas.size) gravar(K.ops, ops().filter((o) => !resolvidas.has(o.id)));
+        if (appEnviado && JSON.stringify(app()) === appEnviado) gravar(K.appAlterado, false);
         if (enviarMetas) gravar(K.metasAlteradas, false);
         if (enviarPlano) gravar(K.planoAlterado, false);
         const dados = await P().lerPlanilha(final);
         gravar(K.cache, { ...dados, at: new Date().toISOString() });
+        if (dados.fixas && !ler(K.appAlterado, false)) gravar(K.app, { fixas: dados.fixas, saldos: dados.saldos || [], cartoes: dados.cartoes, meses: dados.meses });
         if (dados.metas && !ler(K.metasAlteradas, false)) gravar(K.metas, dados.metas);
         if (dados.plano && !ler(K.planoAlterado, false)) gravar(K.plano, dados.plano);
         gravar(K.ultimaSync, new Date().toISOString());
@@ -87,6 +130,90 @@
     }
   }
 
+  // ---------- contas fixas e saldos ----------
+  function app() { const a = ler(K.app, null) || {}; return { fixas: a.fixas || [], saldos: a.saldos || [], cartoes: a.cartoes || [], meses: a.meses || [] }; }
+  function alterarApp(fn) { const a = app(); fn(a); gravar(K.app, a); gravar(K.appAlterado, true); avisar(); }
+  const fixaVale = (f, mes) => (!f.inicio || f.inicio <= mes.slice(0, 7)) && (!f.fim || f.fim >= mes.slice(0, 7));
+  const fixasEm = (mes) => app().fixas.filter((f) => fixaVale(f, mes)).sort((a, b) => (a.dia || 99) - (b.dia || 99));
+  const doMes = (id, mes) => app().meses.find((x) => x.id === id && x.mes === mes.slice(0, 7)) || null;
+  // Conta que muda todo mês: vale o valor real do mês; sem ele, repete o último valor real como estimativa
+  function valorFixa(f, mes) {
+    const real = doMes(f.id, mes);
+    if (real && real.valor != null) return { valor: real.valor, estimado: false };
+    if (!f.varia) return { valor: f.valor, estimado: false };
+    const ult = app().meses.filter((x) => x.id === f.id && x.valor != null && x.mes < mes.slice(0, 7)).sort((a, b) => b.mes.localeCompare(a.mes))[0];
+    return { valor: ult ? ult.valor : f.valor, estimado: true };
+  }
+  // Contas fixas e faturas do mês, com vencimento e pagamento
+  function contasDoMes(mes) {
+    if (totalFixas(mes) == null) return [];
+    const venc = (c) => (app().cartoes.find((x) => x.conta === c) || {}).vence || null;
+    const cartoes = Object.entries(resumo(mes, linhas()).porConta).filter(([c, v]) => v > 0 && c !== 'Conta corrente').map(([c, v]) => ({ id: 'cartao:' + c, nome: 'Fatura ' + c, valor: r2(v), dia: venc(c), cartao: true, estimado: false }));
+    const fx = fixasEm(mes).map((f) => ({ id: f.id, nome: f.conta, dia: f.dia, varia: !!f.varia, ...valorFixa(f, mes) }));
+    return fx.concat(cartoes).map((c) => ({ ...c, pago: (doMes(c.id, mes) || {}).pago || null })).sort((a, b) => (a.dia || 99) - (b.dia || 99));
+  }
+  function marcarMes(id, mes, mud) {
+    alterarApp((a) => {
+      const m = mes.slice(0, 7); let x = a.meses.find((y) => y.id === id && y.mes === m);
+      if (!x) { x = { mes: m, id, valor: null, pago: null }; a.meses.push(x); }
+      Object.assign(x, mud);
+      if (x.valor == null && !x.pago) a.meses = a.meses.filter((y) => y !== x);
+    });
+  }
+  // total das contas fixas do mês; null quando o mês é anterior ao cadastro no app
+  function totalFixas(mes) {
+    const fs = app().fixas;
+    if (!fs.length || !fs.some((f) => !f.inicio || f.inicio <= mes.slice(0, 7))) return null;
+    return r2(fixasEm(mes).reduce((a, f) => a + valorFixa(f, mes).valor, 0));
+  }
+  // mudar o valor vale do mês atual em diante; os meses passados ficam como estavam
+  function salvarFixa(f) {
+    alterarApp((a) => {
+      const agora = [mesAtual().slice(0, 7), ...a.fixas.map((x) => x.inicio || '')].sort()[0] > mesAtual().slice(0, 7) ? a.fixas.map((x) => x.inicio || '').sort()[0] : mesAtual().slice(0, 7);
+      const i = a.fixas.findIndex((x) => x.id === f.id);
+      const nova = { id: novoId(), conta: f.conta.trim(), valor: r2(+f.valor), dia: +f.dia || null, inicio: agora, fim: null, varia: !!f.varia };
+      if (i < 0) { a.fixas.push(nova); return; }
+      const at = a.fixas[i];
+      if (at.valor === nova.valor || at.varia || !at.inicio || at.inicio >= agora) { a.fixas[i] = { ...at, conta: nova.conta, valor: nova.valor, dia: nova.dia, varia: nova.varia }; return; }
+      nova.fim = at.fim; a.fixas[i] = { ...at, fim: P().addMes(agora + '-01', -1).slice(0, 7) }; a.fixas.push(nova);
+      a.meses.forEach((x) => { if (x.id === at.id && x.mes >= agora) x.id = nova.id; });
+    });
+  }
+  function excluirFixa(id) {
+    alterarApp((a) => {
+      const agora = mesAtual().slice(0, 7), at = a.fixas.find((x) => x.id === id);
+      if (!at) return;
+      if (at.inicio && at.inicio >= agora) a.fixas = a.fixas.filter((x) => x.id !== id);
+      else at.fim = P().addMes(agora + '-01', -1).slice(0, 7);
+    });
+  }
+  function salvarSaldo(conta, saldo) { alterarApp((a) => { const x = a.saldos.find((y) => y.conta === conta); if (x) { x.saldo = r2(+saldo); x.em = hojeISO(); } else a.saldos.push({ conta, tipo: 'Conta', saldo: r2(+saldo), em: hojeISO() }); }); }
+
+  // Quanto ainda cabe na próxima fatura, sem comprometer contas, parcelas e reserva
+  function livre() {
+    const ls = linhas(), mes = P().addMes(mesAtual(), 1), at = ativosEm(ls, mes), pr = premissas();
+    const receitas = soma(at.filter((l) => l.movimento === 'Receita'), (l) => l.valor_parcela);
+    const desp = at.filter((l) => l.movimento === 'Despesa');
+    const avista = desp.filter((l) => l.tipo === 'À vista');
+    const gasto = soma(avista, (l) => l.valor_parcela);
+    const comprometido = soma(desp, (l) => l.valor_parcela) - gasto;
+    const tf = totalFixas(mes), fixas = tf == null ? pr.contas_fixas : tf;
+    const limite = receitas - fixas - comprometido - pr.reserva_mes;
+    return { mes, receitas: r2(receitas), fixas: r2(fixas), comprometido: r2(comprometido), reserva: r2(pr.reserva_mes), limite: r2(limite), gasto: r2(gasto), livre: r2(limite - gasto), avista };
+  }
+
+  // Mês da fatura = mês em que ela vence. Compras a partir do dia de fechamento vão para a seguinte.
+  function mesFatura(conta, data, movimento) {
+    const c = cache(), base = data.slice(0, 7) + '-01';
+    const k = (c && c.config && c.config.cartoes && c.config.cartoes[conta]) || { cartao: conta !== 'Conta corrente' };
+    if (movimento === 'Receita' || !k.cartao) return base;
+    const cad = app().cartoes.find((x) => x.conta === conta);
+    if (!cad || !cad.fecha) return P().addMes(base, 1);
+    const fim = new Date(+data.slice(0, 4), +data.slice(5, 7), 0).getDate();
+    const fechou = +data.slice(8, 10) >= Math.min(cad.fecha, fim) ? 1 : 0;
+    return P().addMes(base, fechou + (cad.vence && cad.vence < cad.fecha ? 1 : 0));
+  }
+
   // ---------- cálculos ----------
   const VIVO_DESDE = '2026-11-01'; // a partir daqui os cartões vêm dos lançamentos
   function resumo(mes, ls) {
@@ -99,7 +226,8 @@
     if (vivo) ativos.filter((l) => l.movimento === 'Despesa').forEach((l) => { porConta[l.conta] = (porConta[l.conta] || 0) + l.valor_parcela; });
     else Object.assign(porConta, { 'Itaú': base.itau, 'Nubank': base.nubank, 'Santander': base.santander, 'Mercado Pago': base.mercado_pago });
     const cartoes = Object.values(porConta).reduce((a, b) => a + (b || 0), 0);
-    const fixas = base ? base.contas_fixas : 0;
+    const tf = totalFixas(mes);
+    const fixas = tf != null ? tf : (base ? base.contas_fixas : 0);
     const receitas = vivo ? ativos.filter((l) => l.movimento === 'Receita').reduce((a, l) => a + l.valor_parcela, 0) : base.receitas;
     const disponivel = base ? base.disponivel - base.receitas + receitas : null;
     return { mes, ativos, porConta, cartoes: r2(cartoes), fixas: r2(fixas), receitas: r2(receitas), despesas: r2(cartoes + fixas), saldo: disponivel == null ? null : r2(disponivel - cartoes - fixas) };
@@ -216,9 +344,10 @@
       const avulso = Math.max(0, pr.avulso_mes - jaAvista);
       let nova = 0;
       if (compra && compra.valor > 0 && compra.parcelas > 0 && m >= compra.inicio && m < P().addMes(compra.inicio, compra.parcelas)) nova = compra.valor / compra.parcelas;
-      const resultado = receitas - cartoes - avulso - pr.contas_fixas - nova - pr.reserva_mes;
+      const tf = totalFixas(m), fixas = tf == null ? pr.contas_fixas : tf;
+      const resultado = receitas - cartoes - avulso - fixas - nova - pr.reserva_mes;
       saldo += resultado;
-      rows.push({ mes: m, receitas: r2(receitas), cartoes: r2(cartoes), avulso: r2(avulso), fixas: r2(pr.contas_fixas), nova: r2(nova), reserva: r2(pr.reserva_mes), resultado: r2(resultado), saldo: r2(saldo) });
+      rows.push({ mes: m, receitas: r2(receitas), cartoes: r2(cartoes), avulso: r2(avulso), fixas: r2(fixas), nova: r2(nova), reserva: r2(pr.reserva_mes), resultado: r2(resultado), saldo: r2(saldo) });
     }
     const menor = rows.reduce((a, r) => (a == null || r.saldo < a.saldo ? r : a), null);
     const negativo = rows.find((r) => r.saldo < 0) || null;
@@ -451,7 +580,12 @@
     return { status, falta, porMes, nMeses, disponivel, sobraMedia, progresso, previsao, gap: 0, sugestoes };
   }
 
+  function limpar() { Object.values(K).filter((k) => k !== K.arquivo).forEach((k) => localStorage.removeItem(k)); estado.erro = null; }
+
   raiz.Dados = {
+    limpar,
+    linhas, ops, corrigir, excluir, desfazer, app, contasDoMes, marcarMes, fixasEm, totalFixas, salvarFixa, excluirFixa, salvarSaldo, livre, mesFatura, resumo,
+    pendencias: () => fila().length + ops().length + (ler(K.appAlterado, false) ? 1 : 0),
     estado, ouvir: (f) => estado.ouvintes.push(f), arquivo, definirArquivo, cache, fila, ultimaSync,
     adicionar, remover, sincronizar, painel, mesesDisponiveis, sugestoes, config,
     premissas, projecao, horizonte, definirHorizonte, alertas, ritmo, mediasCategoria,

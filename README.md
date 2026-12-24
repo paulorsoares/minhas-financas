@@ -1,12 +1,11 @@
-# Minhas Finanças (Android)
+# Minhas Finanças
 
-App de celular que lê e grava a planilha **Controle 2026.xlsx** direto no OneDrive pessoal.
+Um código só para o celular (.apk) e para o PC (página instalável). Lê e grava a planilha no OneDrive.
 
-- **Resumo:** sobra prevista no mês, quanto das receitas já está comprometido, ritmo de compras comparado com o mês passado, alertas (categoria acima da média, parcelas novas, saldo negativo na projeção, meta fora do ritmo), gastos por cartão e por categoria, últimos 6 meses e lista de lançamentos. Para trocar de mês, deslize o dedo para os lados.
-- **Projeção:** saldo mês a mês pelo número de meses que você escolher, com a mesma lógica da aba Projeção da planilha (receitas, cartões já lançados, gasto avulso estimado, contas fixas e reserva). Tem também o simulador "E se eu comprar…?".
-- **Metas:** você escreve a meta, o valor, quanto já tem e o prazo (opcional). O app calcula quanto guardar por mês, se cabe na sua sobra e onde cortar para chegar lá. As metas ficam no celular e na aba **Metas** da planilha (tabela `tblMetas`).
-- **Lançar (botão +):** valor, descrição com sugestões dos lançamentos anteriores, conta, categoria, tipo (à vista, parcelado ou fixo) e mês da fatura. O mês da fatura é preenchido sozinho pela regra da planilha.
-- Cada lançamento entra no fim da tabela `tblLanc`, com as mesmas fórmulas da planilha. Sem internet, ou com a planilha bloqueada no Excel, ele fica numa fila e é enviado depois. O app nunca sobrescreve uma versão mais nova da planilha.
+- **Início:** quanto ainda cabe na próxima fatura, contas, compras sem categoria e próximos meses.
+- **Dinheiro:** 50/30/20, sobra prevista, lançamentos (lançar, corrigir, excluir), contas fixas e parcelas.
+- Contas fixas e saldos ficam na aba **App** da planilha (`tblFixas` e `tblSaldos`). O dia de fechamento de cada cartão vem da aba Config, coluna C.
+- Sem internet, tudo espera numa fila. O app nunca sobrescreve uma versão mais nova da planilha.
 
 ## Como instalar
 

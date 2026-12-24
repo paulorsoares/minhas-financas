@@ -3,291 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#14161c">
-  <title>Minhas Finanças</title>
+  <meta name="theme-color" content="#0d0e12">
+  <title>Meu Controle</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone-512.png">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <div id="app">
-    <!-- Login -->
-    <section id="v-login" class="tela tela-login" hidden>
-      <div class="login-box">
-        <div class="logo" aria-hidden="true">R$</div>
-        <h1>Minhas Finanças</h1>
-        <p>Entre com a conta Microsoft onde está a sua planilha <b>Controle 2026.xlsx</b>.</p>
-        <button type="button" class="btn btn-primario" id="btn-entrar">Entrar com Microsoft</button>
-        <p class="erro" id="login-erro" hidden></p>
-      </div>
-    </section>
-
-    <!-- Topo -->
-    <header class="topo" id="topo" hidden>
-      <div class="topo-linha">
-        <h1 class="topo-titulo">Minhas Finanças</h1>
-        <button type="button" class="icone olho" id="btn-olho" aria-label="Ocultar valores" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="olho-aberto"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="olho-fechado"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7c1.9 0 3.5-.6 4.9-1.4M9.9 9.9a3.2 3.2 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <button type="button" class="pill" id="pill-sync" aria-label="Sincronizar agora"><span class="ponto"></span><span id="sync-texto">—</span></button>
-      </div>
-      <div class="mes-barra" id="mes-barra">
-        <button type="button" class="icone" id="mes-ant" aria-label="Mês anterior">‹</button>
-        <select id="sel-mes" aria-label="Mês da fatura"></select>
-        <button type="button" class="icone" id="mes-prox" aria-label="Próximo mês">›</button>
-      </div>
+<section id="login" hidden>
+  <h1>Meu Controle</h1>
+  <p>Entre com a conta Microsoft do seu OneDrive. Os dados ficam na sua planilha.</p>
+  <button type="button" id="entrar">Entrar com a Microsoft</button>
+  <p id="login-erro" class="no" role="alert"></p>
+</section>
+<div id="app" hidden>
+  <nav id="nav" aria-label="Telas"></nav>
+  <main>
+    <header class="r">
+      <div class="x"><h1 id="tit">Início</h1><button type="button" id="sync">Sincronizar</button></div>
+      <button type="button" id="tema" class="ico" aria-label="Trocar entre claro e escuro"><svg class="i" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+      <button type="button" id="olho" class="ico"></button>
     </header>
-
-    <main id="conteudo">
-      <!-- Resumo -->
-      <section id="v-resumo" class="tela" hidden>
-        <div class="card hero">
-          <p class="rotulo">Sobra prevista em <span id="r-mes"></span></p>
-          <p class="valor-grande" id="r-saldo">—</p>
-          <div class="hero-linha">
-            <span>Receitas <b id="r-receitas">—</b></span>
-            <span>Despesas <b id="r-despesas">—</b></span>
-          </div>
-          <div class="medidor" aria-hidden="true"><div class="medidor-enche" id="r-medidor"></div></div>
-          <p class="sub" id="r-comprometido">—</p>
-        </div>
-        <div class="chips-info">
-          <span class="info" id="r-var">—</span>
-          <span class="info" id="r-ritmo" hidden></span>
-        </div>
-        <div class="card" id="r-alertas-card" hidden>
-          <h2>Atenção</h2>
-          <ul class="alertas" id="r-alertas"></ul>
-        </div>
-        <div class="grade2">
-          <div class="card mini"><span class="rotulo">Cartões</span><b id="r-cartoes">—</b></div>
-          <div class="card mini"><span class="rotulo">Contas fixas</span><b id="r-fixas">—</b></div>
-          <div class="card mini"><span class="rotulo">Parcelas depois deste mês</span><b id="r-futuras">—</b></div>
-          <div class="card mini"><span class="rotulo">Na fila p/ planilha</span><b id="r-fila">—</b></div>
-        </div>
-        <div class="card"><h2>Por cartão</h2><div class="rosca-area"><div class="rosca" id="r-rosca"></div><div class="barras" id="r-contas"></div></div></div>
-        <div class="card"><h2>Por categoria</h2><div class="barras" id="r-categorias"></div><button type="button" class="btn btn-link" id="r-cat-mais" hidden>Ver todas</button></div>
-        <div class="card"><h2>Últimos 6 meses</h2><div class="grafico" id="r-serie"></div></div>
-        <div class="card">
-          <h2>Lançamentos da fatura <span class="contador" id="r-qtd"></span></h2>
-          <ul class="lista" id="r-lista"></ul>
-          <button type="button" class="btn btn-link" id="r-mais" hidden>Ver todos</button>
-        </div>
-        <p class="rodape" id="r-rodape"></p>
-      </section>
-
-      <!-- Projeção -->
-      <section id="v-projecao" class="tela" hidden>
-        <div class="card hero hero-azul">
-          <p class="rotulo">Saldo previsto em <span id="p-mes-final">—</span></p>
-          <p class="valor-grande" id="p-final">—</p>
-          <p class="sub" id="p-menor">—</p>
-          <div class="horizonte">
-            <span>Projetar</span>
-            <button type="button" class="icone claro" id="p-menos" aria-label="Menos meses">−</button>
-            <b id="p-meses">12</b><span>meses</span>
-            <button type="button" class="icone claro" id="p-mais" aria-label="Mais meses">+</button>
-          </div>
-        </div>
-        <div class="card">
-          <h2>Evolução do saldo</h2>
-          <div class="grafico grafico-linha" id="p-grafico"></div>
-          <p class="legenda"><span class="sw sw-base"></span>Sem simulação <span class="sw sw-sim" id="p-leg-sim" hidden></span><span id="p-leg-sim-txt" hidden>Com a compra simulada</span></p>
-        </div>
-        <div class="card">
-          <h2>E se eu comprar…?</h2>
-          <div class="grade2">
-            <label class="campo"><span>Valor total (R$)</span><input class="entrada" id="s-valor" type="text" inputmode="decimal" placeholder="0,00"></label>
-            <label class="campo"><span>Parcelas</span><input class="entrada" id="s-parc" type="number" inputmode="numeric" min="1" max="48" value="10"></label>
-          </div>
-          <label class="campo"><span>Primeira parcela em</span><input class="entrada" id="s-inicio" type="month"></label>
-          <p class="impacto" id="s-impacto" hidden></p>
-          <button type="button" class="btn btn-link" id="s-limpar" hidden>Limpar simulação</button>
-        </div>
-        <div class="card">
-          <h2>Mês a mês</h2>
-          <ul class="lista lista-proj" id="p-lista"></ul>
-        </div>
-        <div class="card">
-          <h2>Premissas</h2>
-          <dl class="premissas" id="p-premissas"></dl>
-          <p class="sub" id="p-premissas-nota">Saldo inicial, contas fixas e reserva vêm da aba Projeção da planilha; para mudar, altere lá. O gasto avulso é a média das compras à vista do mês passado e deste.</p>
-        </div>
-      </section>
-
-      <!-- Metas -->
-      <!-- Plano 2027 -->
-      <section id="v-plano" class="tela" hidden>
-        <div class="pl-topo">
-          <span class="pl-pilula" id="pl-contagem">—</span>
-          <h2 class="pl-titulo"><span id="pl-ano">2027</span> é o ano de <button type="button" class="pl-palavra" id="pl-palavra">…</button>.</h2>
-          <button type="button" class="pl-frase card-vidro" id="pl-frase"><span class="pl-aspas">❝</span><span id="pl-frase-txt">Toque para escrever a frase do seu ano.</span><span class="pl-lapis">✎</span></button>
-        </div>
-
-        <div class="card-vidro" id="pl-orcamento">
-          <div class="pl-cab"><h3>Cada mês <span class="sub" id="pl-orc-mes"></span></h3><button type="button" class="pl-btn" id="pl-orc-ajustar">✎ Ajustar</button></div>
-          <div class="pl-aneis" id="pl-aneis"></div>
-          <p class="pl-nota" id="pl-orc-nota"></p>
-          <div class="pl-editor" id="pl-orc-editor" hidden></div>
-        </div>
-
-        <div class="card-vidro" id="pl-sonhos">
-          <div class="pl-cab"><h3>Sonhos do ano</h3><button type="button" class="pl-btn" id="pl-sonhos-ver">Ver todos</button></div>
-          <div class="pl-sonhos" id="pl-sonhos-grade"></div>
-          <button type="button" class="pl-add" id="pl-sonho-novo">＋ Novo sonho</button>
-        </div>
-
-        <div class="card-vidro" id="pl-ano-card">
-          <div class="pl-cab"><h3>Seu ano</h3><span class="pl-legenda"><i class="d d-sonho"></i>Sonho <i class="d d-lista"></i>Viver <i class="d d-gasto"></i>Gasto</span></div>
-          <div class="pl-cal" id="pl-cal"></div>
-        </div>
-
-        <div class="card-vidro" id="pl-gastos">
-          <div class="pl-cab"><h3>Gastos do ano</h3><button type="button" class="pl-btn" id="pl-gasto-novo">＋ Adicionar</button></div>
-          <form class="pl-form" id="pl-gasto-form" hidden novalidate>
-            <input type="hidden" id="pg-id">
-            <input class="entrada" id="pg-item" placeholder="O que é? (ex.: IPVA)" maxlength="40">
-            <div class="grade2">
-              <input class="entrada" id="pg-valor" inputmode="decimal" placeholder="Valor total (R$)">
-              <input class="entrada" id="pg-parc" type="number" min="1" max="24" placeholder="Parcelas (1 = à vista)">
-            </div>
-            <label class="campo"><span>Mês em que vence / começa</span><input class="entrada" id="pg-mes" type="month"></label>
-            <div class="grade2"><button type="button" class="btn" id="pg-cancelar">Cancelar</button><button type="submit" class="btn btn-primario">Salvar</button></div>
-          </form>
-          <ul class="pl-gastos" id="pl-gastos-lista"></ul>
-          <p class="pl-nota" id="pl-gastos-total"></p>
-        </div>
-
-        <div class="card-vidro" id="pl-habitos">
-          <div class="pl-cab"><h3>Hábitos da semana</h3><button type="button" class="pl-btn" id="pl-habito-novo">＋ Hábito</button></div>
-          <form class="pl-form pl-form-linha" id="pl-habito-form" hidden novalidate>
-            <input class="entrada" id="ph-nome" placeholder="Ex.: Ler 20 minutos" maxlength="40">
-            <button type="submit" class="btn btn-primario btn-curto">Salvar</button>
-          </form>
-          <div class="pl-habitos" id="pl-habitos-grade"></div>
-        </div>
-
-        <div class="card-vidro" id="pl-lista">
-          <div class="pl-cab"><h3>Lista do ano</h3><span class="sub" id="pl-lista-cont"></span></div>
-          <p class="pl-sub-tit">Quero viver em <span id="pl-lista-ano">2027</span></p>
-          <ul class="pl-checks" id="pl-lista-itens"></ul>
-          <form class="pl-form pl-form-linha" id="pl-lista-form" novalidate>
-            <input class="entrada" id="pli-item" placeholder="＋ Adicionar (ex.: Conhecer uma cidade nova)" maxlength="60">
-            <input class="entrada pl-mes-curto" id="pli-mes" type="month" aria-label="Mês (opcional)">
-            <button type="submit" class="btn btn-primario btn-curto">OK</button>
-          </form>
-        </div>
-        <p class="rodape" id="pl-rodape">Tudo aqui também fica na aba "Plano 2027" da planilha.</p>
-      </section>
-
-      <section id="v-metas" class="tela" hidden>
-        <div class="card resumo-metas" id="m-topo">
-          <div>
-            <p class="rotulo">Sobra média por mês (pela projeção)</p>
-            <p class="valor-medio" id="m-sobra">—</p>
-          </div>
-          <button type="button" class="btn btn-primario btn-curto" id="m-nova">＋ Nova meta</button>
-        </div>
-        <form class="card form-meta" id="m-form" hidden novalidate>
-          <h2 id="m-form-titulo">Nova meta</h2>
-          <input type="hidden" id="m-id">
-          <label class="campo"><span>O que você quer?</span><input class="entrada" id="m-desc" type="text" maxlength="60" placeholder="Ex.: Viagem de férias, entrada do carro"></label>
-          <div class="grade2">
-            <label class="campo"><span>Valor (R$)</span><input class="entrada" id="m-valor" type="text" inputmode="decimal" placeholder="0,00"></label>
-            <label class="campo"><span>Já tenho (R$)</span><input class="entrada" id="m-guardado" type="text" inputmode="decimal" placeholder="0,00"></label>
-          </div>
-          <label class="campo"><span>Até quando? (opcional)</span><input class="entrada" id="m-prazo" type="month"></label>
-          <p class="erro" id="m-erro" hidden></p>
-          <div class="grade2">
-            <button type="button" class="btn" id="m-cancelar">Cancelar</button>
-            <button type="submit" class="btn btn-primario">Salvar meta</button>
-          </div>
-        </form>
-        <div id="m-lista" class="metas"></div>
-        <p class="rodape" id="m-rodape">As metas ficam no celular e na aba Metas da planilha.</p>
-      </section>
-
-      <!-- Lançar -->
-      <section id="v-lancar" class="tela" hidden>
-        <form id="form" novalidate autocomplete="off">
-          <div class="seg seg2" role="radiogroup" aria-label="Movimento">
-            <button type="button" class="seg-op ativo" data-mov="Despesa">Despesa</button>
-            <button type="button" class="seg-op" data-mov="Receita">Receita</button>
-          </div>
-          <label class="campo-valor">
-            <span>R$</span>
-            <input id="f-valor" type="text" inputmode="decimal" placeholder="0,00" aria-label="Valor">
-          </label>
-          <input class="entrada" id="f-desc" type="text" placeholder="Descrição (ex.: Prezunic)" maxlength="80" aria-label="Descrição">
-          <div class="chips chips-rolagem" id="f-sugestoes" aria-label="Sugestões"></div>
-
-          <p class="rotulo-campo">Conta / cartão</p>
-          <div class="chips" id="f-contas"></div>
-
-          <p class="rotulo-campo">Categoria</p>
-          <div class="chips" id="f-categorias"></div>
-
-          <p class="rotulo-campo">Tipo</p>
-          <div class="seg seg3" id="f-tipo">
-            <button type="button" class="seg-op ativo" data-tipo="À vista">À vista</button>
-            <button type="button" class="seg-op" data-tipo="Parcelado">Parcelado</button>
-            <button type="button" class="seg-op" data-tipo="Recorrente">Fixo/mensal</button>
-          </div>
-          <div class="parcelas" id="f-parcelas" hidden>
-            <span>Parcelas</span>
-            <button type="button" class="icone" id="parc-menos" aria-label="Menos parcelas">−</button>
-            <b id="parc-n">2</b>
-            <button type="button" class="icone" id="parc-mais" aria-label="Mais parcelas">+</button>
-            <span class="sub" id="parc-valor"></span>
-          </div>
-
-          <div class="grade2 linha-datas">
-            <label class="campo"><span>Data</span><input class="entrada" id="f-data" type="date"></label>
-            <label class="campo"><span>Fatura</span><input class="entrada" id="f-mes" type="month"></label>
-          </div>
-          <p class="erro" id="f-erro" hidden></p>
-          <button type="submit" class="btn btn-primario btn-salvar" id="btn-salvar">Lançar</button>
-        </form>
-      </section>
-
-      <!-- Ajustes -->
-      <section id="v-ajustes" class="tela" hidden>
-        <div class="card">
-          <h2>Conta</h2>
-          <p id="a-usuario">—</p>
-        </div>
-        <div class="card">
-          <h2>Planilha no OneDrive</h2>
-          <label class="campo"><span>Caminho do arquivo</span><input class="entrada" id="a-arquivo" type="text"></label>
-          <p class="sub">Relativo à raiz do OneDrive. Ex.: <code>Controle 2026.xlsx</code> ou <code>Pessoal/Controle 2027.xlsx</code></p>
-          <button type="button" class="btn" id="a-salvar-arquivo">Salvar e recarregar</button>
-        </div>
-        <div class="card">
-          <h2>Sincronização</h2>
-          <p id="a-sync">—</p>
-          <ul class="lista" id="a-fila"></ul>
-          <button type="button" class="btn" id="a-sincronizar">Sincronizar agora</button>
-        </div>
-        <button type="button" class="btn btn-perigo" id="a-sair">Sair da conta</button>
-        <p class="rodape">Minhas Finanças · versão <span id="a-versao">2.0</span></p>
-      </section>
-    </main>
-
-    <nav class="nav" id="nav" hidden>
-      <button type="button" class="nav-op ativo" data-tela="v-resumo"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M14 2.5V10h7.5A8 8 0 0 0 14 2.5z"/></svg>Resumo</button>
-      <button type="button" class="nav-op" data-tela="v-plano"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 6.3L21 9l-5 4.4 1.6 6.6L12 16.6 6.4 20l1.6-6.6L3 9l6.6-.7z"/></svg>Plano</button>
-      <button type="button" class="nav-mais" data-tela="v-lancar" aria-label="Novo lançamento">＋</button>
-      <button type="button" class="nav-op" data-tela="v-projecao"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-8" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7h5v5" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Projeção</button>
-      <button type="button" class="nav-op" data-tela="v-ajustes"><svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke-width="2.2" stroke-linecap="round"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="18" r="2.2"/></svg>Ajustes</button>
-    </nav>
-
-    <div class="toast" id="toast" role="status" hidden></div>
-  </div>
-
-  <script src="vendor/jszip.min.js"></script>
-  <script src="js/planilha.js"></script>
-  <script src="js/conta-microsoft.js"></script>
-  <script src="js/dados.js"></script>
-  <script src="js/app.js"></script>
-  <script src="js/plano.js"></script>
+    <div id="v" class="g"></div>
+  </main>
+</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="d-lanc" aria-labelledby="l-tit">
+  <form id="f-lanc" novalidate>
+    <h2 id="l-tit">Novo lançamento</h2>
+    <label>Valor (R$)<input id="fv" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+    <label>Descrição<input id="fo" list="sug" maxlength="60" autocomplete="off"><datalist id="sug"></datalist></label>
+    <div class="two">
+      <label>Movimento<select id="fm"><option>Despesa</option><option>Receita</option></select></label>
+      <label>Data<input id="fd" type="date"></label>
+      <label>Conta<select id="fp"></select></label>
+      <label>Categoria<select id="fc"></select></label>
+      <label>Tipo<select id="ft"><option>À vista</option><option>Parcelado</option><option value="Recorrente">Fixo todo mês</option></select></label>
+      <label id="lab-n">Parcelas<input id="fn" type="number" min="2" max="48" value="2"></label>
+      <label>Mês da fatura<input id="ff" type="month"></label>
+    </div>
+    <p id="fe" class="no" role="alert"></p>
+    <div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div>
+    <button type="button" id="l-exc" class="perigo" hidden>Excluir</button>
+  </form>
+</dialog>
+<dialog id="d-fixa" aria-labelledby="x-tit">
+  <form id="f-fixa" novalidate>
+    <h2 id="x-tit">Conta fixa</h2>
+    <label>Nome<input id="xn" maxlength="40"></label>
+    <div class="two"><label>Valor (R$)<input id="xv" inputmode="decimal"></label><label>Dia do vencimento<input id="xd" type="number" min="1" max="31"></label></div>
+    <label class="ck"><input id="xm" type="checkbox"><span>O valor muda todo mês</span></label>
+    <small>O valor novo vale deste mês em diante.</small>
+    <p id="xe" class="no" role="alert"></p>
+    <div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div>
+    <button type="button" id="x-exc" class="perigo" hidden>Encerrar esta conta</button>
+  </form>
+</dialog>
+<dialog id="d-pago" aria-labelledby="p-tit"><form id="f-pago" novalidate><h2 id="p-tit">Conta</h2><label>Quanto deu este mês? (R$)<input id="pv" inputmode="decimal"></label><label class="ck"><input id="pp" type="checkbox"><span>Já paguei</span></label><p id="pe" class="no" role="alert"></p><div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div></form></dialog>
+<dialog id="d-saldos" aria-labelledby="s-tit"><form id="f-saldos" novalidate><h2 id="s-tit">Saldos em conta</h2><div id="s-lista" class="two"></div><p id="se" class="no" role="alert"></p><div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div></form></dialog>
+<dialog id="d-aj" aria-labelledby="a-tit"><form id="f-aj" novalidate><h2 id="a-tit">Ajustes</h2><p id="a-info" class="m"></p><label>Arquivo no OneDrive<input id="a-arq" autocomplete="off"></label><div class="two"><button type="button" data-fechar>Fechar</button><button class="p">Salvar e recarregar</button></div><button type="button" id="a-sair" class="t">Sair da conta</button></form></dialog>
+<script src="vendor/jszip.min.js"></script>
+<script src="js/conta-microsoft.js"></script>
+<script src="js/planilha.js"></script>
+<script src="js/dados.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>

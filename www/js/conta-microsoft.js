@@ -8,7 +8,9 @@
 (function (raiz) {
   'use strict';
   const CLIENT_ID = '36edaa6a-8684-4995-ac9f-e4956cfcf6d8';
-  const REDIRECT = 'com.paulo.minhasfinancas://auth';
+  // No celular o login volta pelo endereço do app; no PC, pela própria página.
+  const NATIVO = !!(raiz.Capacitor && raiz.Capacitor.isNativePlatform && raiz.Capacitor.isNativePlatform());
+  const REDIRECT = NATIVO ? 'com.paulo.minhasfinancas://auth' : raiz.location.origin + raiz.location.pathname.replace(/index\.html$/, '');
   const AUTH = 'https://login.microsoftonline.com/common/oauth2/v2.0';
   const ESCOPOS = 'Files.ReadWrite offline_access User.Read';
   const GRAPH = 'https://graph.microsoft.com/v1.0';
@@ -72,6 +74,18 @@
     } catch (e) { fim.rejeitar(e); }
   }
 
+  // Volta do login no PC: a página recarrega com ?code=... no endereço
+  async function concluirWeb() {
+    const q = new URLSearchParams(raiz.location.search);
+    if (NATIVO || !(q.get('code') || q.get('error'))) return;
+    raiz.history.replaceState(null, '', raiz.location.pathname + raiz.location.hash);
+    const pkce = JSON.parse(localStorage.getItem(K.pkce) || 'null');
+    localStorage.removeItem(K.pkce);
+    if (q.get('error')) throw new Error(q.get('error_description') || q.get('error'));
+    if (!pkce || q.get('state') !== pkce.state) throw new Error('Retorno de login inválido. Tente de novo.');
+    await postToken({ client_id: CLIENT_ID, grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: pkce.verifier, scope: ESCOPOS });
+  }
+
   function iniciar() {
     const App = plugins().App;
     if (App && App.addListener) App.addListener('appUrlOpen', (ev) => tratarRetorno(ev.url));
@@ -86,6 +100,7 @@
       client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, response_mode: 'query',
       scope: ESCOPOS, state, code_challenge: desafio, code_challenge_method: 'S256', prompt: 'select_account'
     }).toString();
+    if (!NATIVO) { raiz.location.assign(url); return new Promise(() => {}); }
     const p = new Promise((resolver, rejeitar) => { esperandoLogin = { resolver, rejeitar }; });
     if (plugins().Browser) await plugins().Browser.open({ url });
     else raiz.open(url, '_blank');
@@ -179,5 +194,5 @@
     return r.json();
   }
 
-  raiz.ContaMicrosoft = { iniciar, entrar, sair, logado, token, usuario, baixar, enviar };
+  raiz.ContaMicrosoft = { iniciar, concluirWeb, entrar, sair, logado, token, usuario, baixar, enviar };
 })(window);
