@@ -4,7 +4,7 @@
  */
 (function (raiz) {
   'use strict';
-  const K = { cache: 'mf.cache', fila: 'mf.fila', arquivo: 'mf.arquivo', ultimaSync: 'mf.ultimaSync', metas: 'mf.metas', metasAlteradas: 'mf.metasAlteradas', horizonte: 'mf.horizonte', plano: 'mf.plano', planoAlterado: 'mf.planoAlterado', ops: 'mf.ops', app: 'mf.app', appAlterado: 'mf.appAlterado' };
+  const K = { cache: 'mf.cache', fila: 'mf.fila', arquivo: 'mf.arquivo', ultimaSync: 'mf.ultimaSync', metas: 'mf.metas', metasAlteradas: 'mf.metasAlteradas', horizonte: 'mf.horizonte', plano: 'mf.plano', planoAlterado: 'mf.planoAlterado', ops: 'mf.ops', app: 'mf.app', appAlterado: 'mf.appAlterado', des: 'mf.des', desAlterado: 'mf.desAlterado' };
   const ARQUIVO_PADRAO = 'Controle teste.xlsx'; // vira Controle.xlsx na virada do ano
   const P = () => raiz.Planilha;
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -100,10 +100,12 @@
         }
         const appEnviado = ler(K.appAlterado, false) ? JSON.stringify(app()) : null;
         if (appEnviado) { final = await P().gravarApp(final, JSON.parse(appEnviado)); mudou = true; }
-        const enviarMetas = ler(K.metasAlteradas, false);
-        if (enviarMetas) { final = await P().gravarMetas(final, metas()); mudou = true; }
-        const enviarPlano = ler(K.planoAlterado, false);
-        if (enviarPlano) { final = await P().gravarPlano(final, plano()); mudou = true; }
+        const desEnviado = ler(K.desAlterado, false) ? JSON.stringify(des()) : null;
+        if (desEnviado) { final = await P().gravarDesejos(final, JSON.parse(desEnviado)); mudou = true; }
+        const enviarMetas = ler(K.metasAlteradas, false) ? JSON.stringify(metas()) : null;
+        if (enviarMetas) { final = await P().gravarMetas(final, JSON.parse(enviarMetas), hojeISO()); mudou = true; }
+        const enviarPlano = ler(K.planoAlterado, false) ? JSON.stringify(plano()) : null;
+        if (enviarPlano) { final = await P().gravarPlano(final, JSON.parse(enviarPlano)); mudou = true; }
         if (mudou) {
           const lido = await P().lerPlanilha(final);
           const base = await P().gravarMensal(final, baseMensal(lido, appEnviado || ler(K.appAlterado, false) ? app() : { fixas: lido.fixas || [], saldos: lido.saldos || [], meses: lido.meses || [] }));
@@ -114,11 +116,13 @@
         if (feitos.size) gravar(K.fila, fila().filter((x) => !feitos.has(x.id)));
         if (resolvidas.size) gravar(K.ops, ops().filter((o) => !resolvidas.has(o.id)));
         if (appEnviado && JSON.stringify(app()) === appEnviado) gravar(K.appAlterado, false);
-        if (enviarMetas) gravar(K.metasAlteradas, false);
-        if (enviarPlano) gravar(K.planoAlterado, false);
+        if (desEnviado && JSON.stringify(des()) === desEnviado) gravar(K.desAlterado, false);
+        if (enviarMetas && JSON.stringify(metas()) === enviarMetas) gravar(K.metasAlteradas, false);
+        if (enviarPlano && JSON.stringify(plano()) === enviarPlano) gravar(K.planoAlterado, false);
         const dados = await P().lerPlanilha(final);
         gravar(K.cache, { ...dados, at: new Date().toISOString() });
         if (dados.fixas && !ler(K.appAlterado, false)) gravar(K.app, { fixas: dados.fixas, saldos: dados.saldos || [], cartoes: dados.cartoes, meses: dados.meses });
+        if (dados.desejos && !ler(K.desAlterado, false)) gravar(K.des, dados.desejos);
         if (dados.metas && !ler(K.metasAlteradas, false)) gravar(K.metas, dados.metas);
         if (dados.plano && !ler(K.planoAlterado, false)) gravar(K.plano, dados.plano);
         gravar(K.ultimaSync, new Date().toISOString());
@@ -206,6 +210,50 @@
   }
   function salvarSaldo(conta, saldo) { alterarApp((a) => { const x = a.saldos.find((y) => y.conta === conta); if (x) { x.saldo = r2(+saldo); x.em = hojeISO(); } else a.saldos.push({ conta, tipo: 'Conta', saldo: r2(+saldo), em: hojeISO() }); }); }
 
+  // ---------- metas e desejos ----------
+  function des() { const d = ler(K.des, null) || {}; return { desejos: d.desejos || [], metaMes: d.metaMes || {}, caixa: +d.caixa || 0 }; }
+  function alterarDes(fn) { const d = des(); fn(d); gravar(K.des, d); gravar(K.desAlterado, true); avisar(); }
+  const guardadoNoMes = (id) => soma(plano().aportes.filter((a) => a.metaId === id && (a.data || '').slice(0, 7) === mesAtual().slice(0, 7)), (a) => +a.valor || 0);
+  // Quanto vai para as metas em cada mês, a partir deste. Meta concluída deixa de separar dinheiro.
+  // null = ainda não há meta com valor mensal; vale a reserva da planilha.
+  function separar(meses) {
+    const mm = des().metaMes, ms = metas().filter((m) => mm[m.id] != null);
+    if (!ms.length) return null;
+    const falta = ms.map((m) => Math.max(0, m.valor - (m.guardado || 0)));
+    return Array.from({ length: meses }, (_, i) => r2(soma(ms.map((m, k) => {
+      const v = Math.min(falta[k], i ? mm[m.id] : Math.max(0, mm[m.id] - guardadoNoMes(m.id))); falta[k] -= v; return v;
+    }))));
+  }
+  function infoMeta(m) {
+    const por = des().metaMes[m.id] || 0, falta = Math.max(0, r2(m.valor - (m.guardado || 0))), ini = mesAtual();
+    let i = 0, f = falta;
+    if (por > 0) for (; i < 600; i++) { f -= i ? por : Math.max(0, por - guardadoNoMes(m.id)); if (f <= 0.004) break; }
+    const fim = falta <= 0 ? ini : por > 0 && i < 600 ? P().addMes(ini, i) : null;
+    const prazo = m.prazo ? m.prazo + '-01' : null, n = prazo ? Math.max(1, P().mesesEntre(ini, prazo) + 1) : null;
+    return { por, falta, pronta: falta <= 0, fim, prazo, atraso: prazo && fim ? P().mesesEntre(prazo, fim) : null, precisa: n ? Math.ceil(falta / n / 5) * 5 : null };
+  }
+  function salvarMetaMes(id, v) { alterarDes((d) => { d.metaMes[id] = r2(Math.max(0, +v || 0)); }); }
+  function removerMeta(id) { excluirMeta(id); alterarDes((d) => { delete d.metaMes[id]; }); }
+  function guardei(id, valor) { const m = metas().find((x) => x.id === id); if (!m) return; registrarAporte(id, valor); salvarMeta({ ...m, guardado: r2((m.guardado || 0) + valor) }); }
+  function salvarDesejo(x) { alterarDes((d) => { const i = d.desejos.findIndex((y) => y.id === x.id), n = { id: x.id || novoId(), item: x.item.trim(), preco: r2(+x.preco) }; if (i < 0) d.desejos.push(n); else d.desejos[i] = n; }); }
+  function removerDesejo(id) { alterarDes((d) => { d.desejos = d.desejos.filter((x) => x.id !== id); }); }
+  function subirDesejo(id) { alterarDes((d) => { const i = d.desejos.findIndex((x) => x.id === id); if (i > 0) d.desejos.splice(i - 1, 0, d.desejos.splice(i, 1)[0]); }); }
+  function definirCaixa(v) { alterarDes((d) => { d.caixa = r2(+v || 0); }); }
+  // Libera na ordem da lista. O mês só vale se o dinheiro não fizer falta depois (meses no vermelho vêm antes).
+  function avaliarDesejos() {
+    const d = des(), rows = projecao(36).rows; let ac = d.caixa;
+    const saldo = [d.caixa, ...rows.map((x) => (ac += x.resultado))], seguro = saldo.slice();
+    for (let i = seguro.length - 2; i >= 0; i--) seguro[i] = Math.min(seguro[i], seguro[i + 1]);
+    const alvo = metas().find((m) => (d.metaMes[m.id] || 0) > 0 && infoMeta(m).falta > 0);
+    let cum = 0;
+    const itens = d.desejos.map((x) => {
+      const antes = cum; cum = r2(cum + x.preco);
+      const q = seguro.findIndex((v) => v >= cum - 0.004), tem = Math.max(0, Math.min(x.preco, r2(d.caixa - antes))), falta = r2(x.preco - tem);
+      return { ...x, agora: q === 0, mes: q > 0 ? rows[q - 1].mes : null, tem, falta, atrasa: alvo && falta > 0 ? { meta: alvo.descricao, meses: Math.ceil(falta / d.metaMes[alvo.id]) } : null };
+    });
+    return { itens, caixa: d.caixa, vermelho: rows.filter((x) => x.resultado < 0).map((x) => x.mes) };
+  }
+
   // Quanto ainda cabe na próxima fatura, sem comprometer contas, parcelas e reserva
   function livre() {
     const ls = linhas(), mes = P().addMes(mesAtual(), 1), at = ativosEm(ls, mes), pr = premissas();
@@ -215,8 +263,9 @@
     const gasto = soma(avista, (l) => l.valor_parcela);
     const comprometido = soma(desp, (l) => l.valor_parcela) - gasto;
     const tf = totalFixas(mes), fixas = tf == null ? pr.contas_fixas : tf;
-    const limite = receitas - fixas - comprometido - pr.reserva_mes;
-    return { mes, receitas: r2(receitas), fixas: r2(fixas), comprometido: r2(comprometido), reserva: r2(pr.reserva_mes), limite: r2(limite), gasto: r2(gasto), livre: r2(limite - gasto), avista };
+    const sp = separar(2), reserva = sp ? sp[1] : pr.reserva_mes;
+    const limite = receitas - fixas - comprometido - reserva;
+    return { mes, receitas: r2(receitas), fixas: r2(fixas), comprometido: r2(comprometido), reserva: r2(reserva), limite: r2(limite), gasto: r2(gasto), livre: r2(limite - gasto), avista };
   }
 
   // Mês da fatura = mês em que ela vence. Compras a partir do dia de fechamento vão para a seguinte.
@@ -352,6 +401,7 @@
     const ls = linhas();
     const rows = [];
     let saldo = pr.saldo_inicial;
+    const sp = separar(meses);
     for (let i = 0; i < meses; i++) {
       const m = P().addMes(pr.mes_inicial, i);
       const at = ativosEm(ls, m);
@@ -362,9 +412,9 @@
       let nova = 0;
       if (compra && compra.valor > 0 && compra.parcelas > 0 && m >= compra.inicio && m < P().addMes(compra.inicio, compra.parcelas)) nova = compra.valor / compra.parcelas;
       const tf = totalFixas(m), fixas = tf == null ? pr.contas_fixas : tf;
-      const resultado = receitas - cartoes - avulso - fixas - nova - pr.reserva_mes;
+      const resultado = receitas - cartoes - avulso - fixas - nova - (sp ? sp[i] : pr.reserva_mes);
       saldo += resultado;
-      rows.push({ mes: m, receitas: r2(receitas), cartoes: r2(cartoes), avulso: r2(avulso), fixas: r2(fixas), nova: r2(nova), reserva: r2(pr.reserva_mes), resultado: r2(resultado), saldo: r2(saldo) });
+      rows.push({ mes: m, receitas: r2(receitas), cartoes: r2(cartoes), avulso: r2(avulso), fixas: r2(fixas), nova: r2(nova), reserva: r2(sp ? sp[i] : pr.reserva_mes), resultado: r2(resultado), saldo: r2(saldo) });
     }
     const menor = rows.reduce((a, r) => (a == null || r.saldo < a.saldo ? r : a), null);
     const negativo = rows.find((r) => r.saldo < 0) || null;
@@ -602,7 +652,8 @@
   raiz.Dados = {
     limpar,
     linhas, ops, corrigir, excluir, desfazer, app, contasDoMes, marcarMes, fixasEm, totalFixas, salvarFixa, excluirFixa, salvarSaldo, livre, mesFatura, resumo,
-    pendencias: () => fila().length + ops().length + (ler(K.appAlterado, false) ? 1 : 0),
+    pendencias: () => fila().length + ops().length + [K.appAlterado, K.desAlterado, K.metasAlteradas, K.planoAlterado].filter((k) => ler(k, false)).length,
+    des, separar, infoMeta, salvarMetaMes, removerMeta, guardei, salvarDesejo, removerDesejo, subirDesejo, definirCaixa, avaliarDesejos,
     estado, ouvir: (f) => estado.ouvintes.push(f), arquivo, definirArquivo, cache, fila, ultimaSync,
     adicionar, remover, sincronizar, painel, mesesDisponiveis, sugestoes, config,
     premissas, projecao, horizonte, definirHorizonte, alertas, ritmo, mediasCategoria,

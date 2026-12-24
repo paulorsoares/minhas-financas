@@ -181,7 +181,8 @@
     }
     const plano = await lerPlano(p);
     const { fixas, saldos, cartoes, meses } = await lerApp(p);
-    return { lanc, mensal, config, premissas, metas, plano, fixas, saldos, cartoes, meses };
+    const desejos = await lerDesejos(p);
+    return { lanc, mensal, config, premissas, metas, plano, fixas, saldos, cartoes, meses, desejos };
   }
 
   // Cria ou reescreve a aba "Metas" com a tabela tblMetas
@@ -487,6 +488,28 @@
 
   const gravarPlano = (buffer, plano) => gravarBlocos(buffer, ABA_PLANO, BLOCOS_PLANO, planoParaLinhas(plano), 'rIdPlano');
 
+  // ---------- Desejos, valor mensal das metas e dinheiro guardado para desejos ----------
+  const BLOCOS_DESEJOS = [
+    { tabela: 'tblDesejos', titulo: 'Desejos, por prioridade', cols: ['ID', 'Item', 'Preço'] },
+    { tabela: 'tblMetaMes', titulo: 'Guardar por mês em cada meta', cols: ['Meta ID', 'Por mês'] },
+    { tabela: 'tblCaixaDesejos', titulo: 'Guardado para desejos', cols: ['Campo', 'Valor'] }
+  ];
+  async function lerDesejos(p) {
+    const ler = async (nome) => { const i = p.tabelas[nome]; return i ? lerTabela(i, await p.txt(i.sheetPath), p.shared).rows : []; };
+    if (!p.tabelas.tblDesejos) return null;
+    const metaMes = {};
+    (await ler('tblMetaMes')).forEach((r) => { if (r['Meta ID']) metaMes[String(r['Meta ID'])] = r2(+r['Por mês'] || 0); });
+    return {
+      desejos: (await ler('tblDesejos')).filter((r) => r['Item']).map((r) => ({ id: String(r['ID']), item: String(r['Item']), preco: r2(+r['Preço'] || 0) })),
+      metaMes, caixa: r2(+((await ler('tblCaixaDesejos')).find((r) => r['Campo']) || {})['Valor'] || 0)
+    };
+  }
+  const gravarDesejos = (buffer, d) => gravarBlocos(buffer, 'Desejos', BLOCOS_DESEJOS, {
+    tblDesejos: d.desejos.map((x) => [x.id, x.item, r2(x.preco)]),
+    tblMetaMes: Object.entries(d.metaMes).map(([k, v]) => [k, r2(v)]),
+    tblCaixaDesejos: [['Guardado para desejos', r2(d.caixa)]]
+  }, 'rIdDesejos');
+
   // ---------- Base mensal do Power BI (tblMensal) ----------
   // De 2027 em diante o app grava os valores prontos; as linhas anteriores não são tocadas.
   async function gravarMensal(buffer, meses) {
@@ -619,7 +642,7 @@
     return p.zip.generateAsync({ type: tipoSaida, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
-  const api = { lerPlanilha, acrescentarLancamentos, alterarLancamentos, chaveDoLanc, gravarApp, gravarMensal, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
+  const api = { lerPlanilha, acrescentarLancamentos, alterarLancamentos, chaveDoLanc, gravarApp, gravarDesejos, gravarMensal, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.Planilha = api;
 })(typeof window !== 'undefined' ? window : globalThis);
