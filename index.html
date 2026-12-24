@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0e12">
+  <title>Meu Controle</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone-512.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<section id="login" hidden>
+  <h1>Meu Controle</h1>
+  <p>Entre com a conta Microsoft do seu OneDrive. Os dados ficam na sua planilha.</p>
+  <button type="button" id="entrar">Entrar com a Microsoft</button>
+  <p id="login-erro" class="no" role="alert"></p>
+</section>
+<div id="app" hidden>
+  <nav id="nav" aria-label="Telas"></nav>
+  <main>
+    <header class="r">
+      <div class="x"><h1 id="tit">Início</h1><button type="button" id="sync">Sincronizar</button></div>
+      <button type="button" id="tema" class="ico" aria-label="Trocar entre claro e escuro"><svg class="i" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+      <button type="button" id="olho" class="ico"></button>
+    </header>
+    <div id="v" class="g"></div>
+  </main>
+</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="d-lanc" aria-labelledby="l-tit">
+  <form id="f-lanc" novalidate>
+    <h2 id="l-tit">Novo lançamento</h2>
+    <label>Valor (R$)<input id="fv" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+    <label>Descrição<input id="fo" list="sug" maxlength="60" autocomplete="off"><datalist id="sug"></datalist></label>
+    <div class="two">
+      <label>Movimento<select id="fm"><option>Despesa</option><option>Receita</option></select></label>
+      <label>Data<input id="fd" type="date"></label>
+      <label>Conta<select id="fp"></select></label>
+      <label>Categoria<select id="fc"></select></label>
+      <label>Tipo<select id="ft"><option>À vista</option><option>Parcelado</option><option value="Recorrente">Fixo todo mês</option></select></label>
+      <label id="lab-n">Parcelas<input id="fn" type="number" min="2" max="48" value="2"></label>
+      <label>Mês da fatura<input id="ff" type="month"></label>
+    </div>
+    <p id="fe" class="no" role="alert"></p>
+    <div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div>
+    <button type="button" id="l-exc" class="perigo" hidden>Excluir</button>
+  </form>
+</dialog>
+<dialog id="d-fixa" aria-labelledby="x-tit">
+  <form id="f-fixa" novalidate>
+    <h2 id="x-tit">Conta fixa</h2>
+    <label>Nome<input id="xn" maxlength="40"></label>
+    <div class="two"><label>Valor (R$)<input id="xv" inputmode="decimal"></label><label>Dia do vencimento<input id="xd" type="number" min="1" max="31"></label></div>
+    <label class="ck"><input id="xm" type="checkbox"><span>O valor muda todo mês</span></label>
+    <small>O valor novo vale deste mês em diante.</small>
+    <p id="xe" class="no" role="alert"></p>
+    <div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div>
+    <button type="button" id="x-exc" class="perigo" hidden>Encerrar esta conta</button>
+  </form>
+</dialog>
+<dialog id="d-pago" aria-labelledby="p-tit"><form id="f-pago" novalidate><h2 id="p-tit">Conta</h2><label>Quanto deu este mês? (R$)<input id="pv" inputmode="decimal"></label><label class="ck"><input id="pp" type="checkbox"><span>Já paguei</span></label><p id="pe" class="no" role="alert"></p><div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div></form></dialog>
+<dialog id="d-saldos" aria-labelledby="s-tit"><form id="f-saldos" novalidate><h2 id="s-tit">Saldos em conta</h2><div id="s-lista" class="two"></div><p id="se" class="no" role="alert"></p><div class="two"><button type="button" data-fechar>Cancelar</button><button class="p">Salvar</button></div></form></dialog>
+<dialog id="d-aj" aria-labelledby="a-tit"><form id="f-aj" novalidate><h2 id="a-tit">Ajustes</h2><p id="a-info" class="m"></p><label>Arquivo no OneDrive<input id="a-arq" autocomplete="off"></label><div class="two"><button type="button" data-fechar>Fechar</button><button class="p">Salvar e recarregar</button></div><button type="button" id="a-sair" class="t">Sair da conta</button></form></dialog>
+<script src="vendor/jszip.min.js"></script>
+<script src="js/conta-microsoft.js"></script>
+<script src="js/planilha.js"></script>
+<script src="js/dados.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
