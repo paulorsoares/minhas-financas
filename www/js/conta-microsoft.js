@@ -194,5 +194,5 @@
     return r.json();
   }
 
-  raiz.ContaMicrosoft = { iniciar, concluirWeb, entrar, sair, logado, token, usuario, baixar, enviar };
+  raiz.ContaMicrosoft = { iniciar, concluirWeb, entrar, sair, logado, token, graph, usuario, baixar, enviar };
 })(window);
