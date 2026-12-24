@@ -4,7 +4,7 @@
  */
 (function (raiz) {
   'use strict';
-  const CLIENT_ID = '';
+  const CLIENT_ID = '1079230034533-66chtbicrhqtul418qavgvahmrcqb5pf.apps.googleusercontent.com'; // público; só funciona no endereço do app
   const ESCOPOS = 'https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/calendar.events.readonly';
   const K = 'mf.google', API = 'https://tasks.googleapis.com/tasks/v1', CAL = 'https://www.googleapis.com/calendar/v3';
   const ler = () => { try { return JSON.parse(localStorage.getItem(K) || 'null') || {}; } catch (e) { return {}; } };
