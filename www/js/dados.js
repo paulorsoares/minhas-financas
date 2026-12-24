@@ -105,6 +105,9 @@
         const enviarPlano = ler(K.planoAlterado, false);
         if (enviarPlano) { final = await P().gravarPlano(final, plano()); mudou = true; }
         if (mudou) {
+          const lido = await P().lerPlanilha(final);
+          const base = await P().gravarMensal(final, baseMensal(lido, appEnviado || ler(K.appAlterado, false) ? app() : { fixas: lido.fixas || [], saldos: lido.saldos || [], meses: lido.meses || [] }));
+          if (base) final = base;
           try { await CM.enviar(id, eTag, final); }
           catch (e) { if (e.codigo === 'conflito' && tentativa === 0) continue; throw e; }
         }
@@ -135,13 +138,13 @@
   function alterarApp(fn) { const a = app(); fn(a); gravar(K.app, a); gravar(K.appAlterado, true); avisar(); }
   const fixaVale = (f, mes) => (!f.inicio || f.inicio <= mes.slice(0, 7)) && (!f.fim || f.fim >= mes.slice(0, 7));
   const fixasEm = (mes) => app().fixas.filter((f) => fixaVale(f, mes)).sort((a, b) => (a.dia || 99) - (b.dia || 99));
-  const doMes = (id, mes) => app().meses.find((x) => x.id === id && x.mes === mes.slice(0, 7)) || null;
+  const doMes = (id, mes, a = app()) => a.meses.find((x) => x.id === id && x.mes === mes.slice(0, 7)) || null;
   // Conta que muda todo mês: vale o valor real do mês; sem ele, repete o último valor real como estimativa
-  function valorFixa(f, mes) {
-    const real = doMes(f.id, mes);
+  function valorFixa(f, mes, a = app()) {
+    const real = doMes(f.id, mes, a);
     if (real && real.valor != null) return { valor: real.valor, estimado: false };
     if (!f.varia) return { valor: f.valor, estimado: false };
-    const ult = app().meses.filter((x) => x.id === f.id && x.valor != null && x.mes < mes.slice(0, 7)).sort((a, b) => b.mes.localeCompare(a.mes))[0];
+    const ult = a.meses.filter((x) => x.id === f.id && x.valor != null && x.mes < mes.slice(0, 7)).sort((a, b) => b.mes.localeCompare(a.mes))[0];
     return { valor: ult ? ult.valor : f.valor, estimado: true };
   }
   // Contas fixas e faturas do mês, com vencimento e pagamento
@@ -159,6 +162,20 @@
       Object.assign(x, mud);
       if (x.valor == null && !x.pago) a.meses = a.meses.filter((y) => y !== x);
     });
+  }
+  // Linhas de 2027 em diante para a base do Power BI
+  function baseMensal(lido, a) {
+    if (!a.fixas.length) return [];
+    const out = [], fim = Math.max(2027, +mesAtual().slice(0, 4)) + '-12-01';
+    for (let m = '2027-01-01'; m <= fim; m = P().addMes(m, 1)) {
+      const at = ativosEm(lido.lanc, m), desp = at.filter((l) => l.movimento === 'Despesa');
+      const de = (c) => r2(soma(desp.filter((l) => l.conta === c), (l) => l.valor_parcela));
+      const receitas = r2(soma(at.filter((l) => l.movimento === 'Receita'), (l) => l.valor_parcela));
+      const fx = a.fixas.filter((f) => fixaVale(f, m)).map((f) => ({ id: f.id, v: valorFixa(f, m, a).valor })), fixas = r2(soma(fx, (f) => f.v));
+      const pago = r2(soma(fx.filter((f) => (doMes(f.id, m, a) || {}).pago), (f) => f.v) + soma(a.meses.filter((x) => x.mes === m.slice(0, 7) && x.pago && x.id.startsWith('cartao:')), (x) => de(x.id.slice(7))));
+      out.push({ 'Mês': m, 'Total a pagar': r2(soma(desp, (l) => l.valor_parcela) + fixas), 'Pago': pago, 'Disponível': r2(soma(a.saldos, (x) => x.saldo) + receitas), 'Itaú': de('Itaú'), 'Nubank': de('Nubank'), 'Santander': de('Santander'), 'Mercado Pago': de('Mercado Pago'), 'Contas fixas': fixas, 'Receitas lançadas': receitas });
+    }
+    return out;
   }
   // total das contas fixas do mês; null quando o mês é anterior ao cadastro no app
   function totalFixas(mes) {

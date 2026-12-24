@@ -487,6 +487,44 @@
 
   const gravarPlano = (buffer, plano) => gravarBlocos(buffer, ABA_PLANO, BLOCOS_PLANO, planoParaLinhas(plano), 'rIdPlano');
 
+  // ---------- Base mensal do Power BI (tblMensal) ----------
+  // De 2027 em diante o app grava os valores prontos; as linhas anteriores não são tocadas.
+  async function gravarMensal(buffer, meses) {
+    const p = await abrir(buffer), t = p.tabelas.tblMensal;
+    if (!t || !meses.length) return null;
+    let sh = await p.txt(t.sheetPath);
+    const tab = lerTabela(t, sh, p.shared), { c1, r1, c2 } = tab.ref;
+    const linhaDe = new Map(tab.rows.filter((x) => typeof x['Mês'] === 'number').map((x) => [serialParaISO(x['Mês']), x._linha]));
+    let ultima = tab.ref.rUlt;
+    const cols = tab.cols.map((nome, i) => ({ nome, L: colLetra(c1 + i) }));
+    const achar = (n) => (new RegExp('<row [^>]*\\br="' + n + '"[^>]*?(?:/>|>[\\s\\S]*?</row>)').exec(sh) || [null])[0];
+    const modelo = achar(ultima) || '', estilo = {};
+    for (const m of modelo.matchAll(/<c r="([A-Z]+)\d+"[^>]*?\bs="(\d+)"/g)) estilo[m[1]] = m[2];
+    for (const mm of meses) {
+      let n = linhaDe.get(mm['Mês']);
+      if (!n) { n = ++ultima; linhaDe.set(mm['Mês'], n); }
+      const cel = cols.map(({ nome, L }) => {
+        const v = nome === 'Mês' ? isoParaSerial(mm['Mês']) : mm[nome];
+        return v == null ? '' : `<c r="${L}${n}"${estilo[L] ? ` s="${estilo[L]}"` : ''}><v>${v}</v></c>`;
+      }).join('');
+      const at = achar(n);
+      if (!at) {
+        const depois = [...sh.matchAll(/<row [^>]*\br="(\d+)"/g)].find((x) => +x[1] > n);
+        const nova = `<row r="${n}">${cel}</row>`;
+        sh = depois ? sh.slice(0, depois.index) + nova + sh.slice(depois.index) : sh.replace('</sheetData>', nova + '</sheetData>');
+        continue;
+      }
+      const abre = /^<row [^>]*?(?=\/?>)/.exec(at)[0].replace(/\s*spans="[^"]*"/, '');
+      const antes = [], dep = [];
+      for (const c of at.matchAll(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g)) { const k = colNum(c[1]); if (k < c1) antes.push(c[0]); else if (k > c2) dep.push(c[0]); }
+      sh = sh.replace(at, () => abre + '>' + antes.join('') + cel + dep.join('') + '</row>');
+    }
+    const ref = `${colLetra(c1)}${r1}:${colLetra(c2)}${ultima}`;
+    p.zip.file(t.sheetPath, sh);
+    p.zip.file(t.tPath, t.tXml.replace(/(<table [^>]*\bref=")[^"]+"/, (_, a) => a + ref + '"').replace(/(<autoFilter ref=")[^"]+"/, (_, a) => a + ref + '"'));
+    return gerar(p);
+  }
+
   // ---------- Contas fixas e saldos do app ----------
   const ABA_APP = 'App';
   const BLOCOS_APP = [
@@ -581,7 +619,7 @@
     return p.zip.generateAsync({ type: tipoSaida, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
-  const api = { lerPlanilha, acrescentarLancamentos, alterarLancamentos, chaveDoLanc, gravarApp, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
+  const api = { lerPlanilha, acrescentarLancamentos, alterarLancamentos, chaveDoLanc, gravarApp, gravarMensal, gravarMetas, gravarPlano, addMes, mesesEntre, serialParaISO, isoParaSerial };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.Planilha = api;
 })(typeof window !== 'undefined' ? window : globalThis);
